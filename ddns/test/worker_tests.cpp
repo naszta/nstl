@@ -74,7 +74,7 @@ public:
     }
 };
 
-config make_config(std::string table_, std::vector<std::string> names_)
+config make_config(std::string table_, nstl::ddns::ddns_names_t names_)
 {
     config cfg;
     cfg.table = std::move(table_);

@@ -1,10 +1,12 @@
 #include "config.hpp"
 
+#include <nstl/logging.hpp>
 #include <nstl/exception.hpp>
 
 #include <nlohmann/json.hpp>
 
 #include <fstream>
+#include <type_traits>
 
 namespace nstl::ddns
 {
@@ -66,7 +68,9 @@ config::config(const nlohmann::json& src_)
         if (ditr->is_string())
         {
             this->ddns_names.reserve(1);
-            this->ddns_names.push_back(ditr->get<nlohmann::json::string_t>());
+            auto ddns_name = ditr->get<nlohmann::json::string_t>();
+            NSTL2_THROW_EXCEPTION_IF(ddns_name.empty(), "Empty DDNS name in confg");
+            this->ddns_names.emplace(std::move(ddns_name));
         }
         else if (ditr->is_array())
         {
@@ -74,7 +78,13 @@ config::config(const nlohmann::json& src_)
             for (const auto& item : *ditr)
             {
                 NSTL2_THROW_EXCEPTION_IF(!item.is_string(), "all ddns items expected to be string");
-                this->ddns_names.push_back(item.get<nlohmann::json::string_t>());
+                auto ddns_name = item.get<nlohmann::json::string_t>();
+                NSTL2_THROW_EXCEPTION_IF(ddns_name.empty(), "Empty DDNS name in confg");
+                const auto helper = this->ddns_names.emplace(std::move(ddns_name));
+                if (!helper.second)
+                {
+                    NSTL_WARNING(*helper.first << " duplicated");
+                }
             }
         }
         else
@@ -116,12 +126,12 @@ config::config(const nlohmann::json& src_)
 
 void config::reset()
 {
+    this->enabled = true;
     this->table.clear();
     this->ip_class = nstl::net::IpClass::Ipv4;
     this->ddns_names.clear();
-    this->mask = std::monostate{};
     this->range = 0;
-    this->enabled = true;
+    this->mask = std::monostate{};
 }
 
 bool config::valid() const { return !this->table.empty() && !this->ddns_names.empty(); }
@@ -192,47 +202,39 @@ namespace
 {
 struct ip_visitor
 {
-    std::uint8_t _range;
-
-    explicit ip_visitor(std::uint8_t range_) : _range{ range_ } {}
+    std::uint8_t range{0};
 
     // mo mask
-    std::string operator()(const net::ipv4_addr& ip_, const std::monostate&) const { return net::to_string(ip_); }
-    std::string operator()(const net::ipv6_addr& ip_, const std::monostate&) const { return net::to_string(ip_); }
-    // proper mask
-    std::string operator()(const net::ipv4_addr& ip_, const net::ipv4_addr& mask_) const
+    template <size_t ip_size>
+    std::string operator()(const net::ip_addr_base<ip_size>& ip_, const std::monostate&) const
     {
-        net::ipv4_addr result;
-        net::and_arrays(ip_, mask_, result);
-        std::ostringstream oss;
-        net::to_stream(oss, result);
-        oss << '/' << static_cast<int>(_range);
-        return oss.str();
+        return net::to_string(ip_);
     }
-    std::string operator()(const net::ipv6_addr& ip_, const net::ipv6_addr& mask_) const
+    // proper mask
+    template <size_t ip_size>
+    std::string operator()(const net::ip_addr_base<ip_size>& ip_, const net::ip_addr_base<ip_size>& mask_) const
     {
-        net::ipv6_addr result;
+        net::ip_addr_base<ip_size> result;
         net::and_arrays(ip_, mask_, result);
         std::ostringstream oss;
         net::to_stream(oss, result);
-        oss << '/' << static_cast<int>(_range);
+        oss << '/' << static_cast<int>(this->range);
         return oss.str();
     }
     // we have a bug
-    std::string operator()(const net::ipv6_addr&, const net::ipv4_addr&) const
+    template <size_t ip_size_a, size_t ip_size_b>
+    std::enable_if_t<ip_size_a != ip_size_b, std::string>
+        operator()(const net::ip_addr_base<ip_size_a>&, const net::ip_addr_base<ip_size_b>&) const
     {
-        NSTL2_THROW_EXCEPTION("IPv4 mask must not be applied on IPv6 address: we have a bug");
-    }
-    std::string operator()(const net::ipv4_addr&, const net::ipv6_addr&) const
-    {
-        NSTL2_THROW_EXCEPTION("IPv6 mask must not be applied on IPv4 address: we have a bug");
+        NSTL2_THROW_EXCEPTION("IP mask (size: " << ip_size_b << ") cannot be applied on IP address (size: "
+                                                << ip_size_a << "): we have a bug");
     }
 };
 } // namespace
 
 std::string config::apply_mask(const net::ip_addr_gen& ip_) const
 {
-    return std::visit(ip_visitor{ this->range }, ip_, mask);
+    return std::visit(ip_visitor{.range = this->range}, ip_, this->mask);
 }
 
 } // namespace nstl::ddns

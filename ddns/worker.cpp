@@ -28,7 +28,7 @@ std::shared_ptr<nft_base> nft_factory(const bool dry_run_)
 rule_applier applier_factory(const bool dry_run_)
 {
     auto ptr = nft_factory(dry_run_);
-    NSTL2_THROW_EXCEPTION_IF(!ptr->valid(), "NFT target is not valid");
+    NSTL2_THROW_EXCEPTION_IF(!ptr || !ptr->valid(), "NFT target is not valid");
     return [ptr = std::move(ptr)](const std::string& name_, const std::string& table_, const ip_addresses& addresses_)
     {
         const auto flush_cmd = std::format("flush set {} {}", table_, name_);
@@ -42,7 +42,7 @@ rule_applier applier_factory(const bool dry_run_)
         }
 
         std::ostringstream ip_command;
-        ip_command << "add element " << table_ << ' ' << name_ << " { " << range_print(addresses_, ',') << " }";
+        ip_command << "add element " << table_ << ' ' << name_ << " { " << range_print(addresses_, ", ") << " }";
         const auto ips_cmd = ip_command.str();
 
         return ptr->execute(ips_cmd.c_str());
@@ -96,7 +96,7 @@ void worker::names_item::check_item(const std::string& name_, const config& cfg_
     const bool has_change = other != addresses;
     if (!has_change && state == State::Ready)
     {
-        NSTL_DEBUG(name_ << ": addresses has't been changed [" << range_print(addresses, ',') << "]");
+        NSTL_DEBUG(name_ << ": addresses has't been changed [" << range_print(addresses, ", ") << "]");
         return;
     }
     if (has_change)
@@ -104,8 +104,8 @@ void worker::names_item::check_item(const std::string& name_, const config& cfg_
         state = State::Pending;
         other.swap(addresses);
     }
-    NSTL_INFO(name_ << ": addresses updated from [" << range_print(other, ',') << "] to ["
-                    << range_print(addresses, ',') << "]");
+    NSTL_INFO(name_ << ": addresses updated from [" << range_print(other, ", ") << "] to ["
+                    << range_print(addresses, ", ") << "]");
     if (apply_(name_, cfg_.table, addresses))
     {
         state = State::Ready;

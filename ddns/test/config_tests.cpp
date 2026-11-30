@@ -62,7 +62,7 @@ TEST(DdnsConfig, ValidRequiresTableAndNames)
     EXPECT_FALSE(cfg.valid());
     cfg.table = "inet filter";
     EXPECT_FALSE(cfg.valid());
-    cfg.ddns_names.push_back("example.com");
+    cfg.ddns_names.emplace("example.com");
     EXPECT_TRUE(cfg.valid());
     cfg.table.clear();
     EXPECT_FALSE(cfg.valid());
@@ -110,8 +110,8 @@ TEST(DdnsConfig, FullConfig)
     EXPECT_EQ(cfg.table, "inet filter");
     EXPECT_EQ(cfg.ip_class, IpClass::Ipv4);
     ASSERT_EQ(cfg.ddns_names.size(), 2u);
-    EXPECT_EQ(cfg.ddns_names[0], "a.example.com");
-    EXPECT_EQ(cfg.ddns_names[1], "b.example.com");
+    EXPECT_EQ(*cfg.ddns_names.cbegin(), "a.example.com");
+    EXPECT_EQ(*std::next(cfg.ddns_names.cbegin()), "b.example.com");
     EXPECT_EQ(cfg.range, 24);
     ASSERT_TRUE(std::holds_alternative<nstl::net::ipv4_addr>(cfg.mask));
     EXPECT_EQ(std::get<nstl::net::ipv4_addr>(cfg.mask), nstl::net::create_ipv4_mask(24));
@@ -154,7 +154,7 @@ TEST(DdnsConfig, DdnsSingleString)
 {
     const config cfg{ nlohmann::json::parse(R"({"ddns":"example.com"})") };
     ASSERT_EQ(cfg.ddns_names.size(), 1u);
-    EXPECT_EQ(cfg.ddns_names.front(), "example.com");
+    EXPECT_EQ(*cfg.ddns_names.cbegin(), "example.com");
 }
 
 TEST(DdnsConfig, DdnsEmptyArray)
@@ -316,7 +316,7 @@ void check_sample(const std::pair<configs, custom_dns>& cfgs_)
     ASSERT_NE(home, cfgs.end());
     EXPECT_EQ(home->second.table, "inet filter");
     EXPECT_EQ(home->second.ip_class, IpClass::Ipv4);
-    EXPECT_EQ(home->second.ddns_names, std::vector<std::string>{ "home.example.com" });
+    EXPECT_EQ(home->second.ddns_names, nstl::ddns::ddns_names_t{ "home.example.com" });
     EXPECT_TRUE(home->second.enabled);
     EXPECT_TRUE(std::holds_alternative<std::monostate>(home->second.mask));
 

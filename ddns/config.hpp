@@ -6,6 +6,7 @@
 #include <nlohmann/json_fwd.hpp>
 
 #include <boost/container/flat_map.hpp>
+#include <boost/container/flat_set.hpp>
 
 #include <filesystem>
 #include <string>
@@ -17,6 +18,7 @@
 namespace nstl::ddns
 {
 using custom_dns = std::vector<net::ip_addr_gen>;
+using ddns_names_t = boost::container::flat_set<std::string, std::less<>>;
 
 struct config
 {
@@ -30,7 +32,7 @@ struct config
     bool enabled{ true };
     std::string table;
     nstl::net::IpClass ip_class{ nstl::net::IpClass::Ipv4 };
-    std::vector<std::string> ddns_names;
+    ddns_names_t ddns_names;
     std::uint8_t range{ 0 };
     std::variant<std::monostate, net::ipv4_addr, net::ipv6_addr> mask;
 };

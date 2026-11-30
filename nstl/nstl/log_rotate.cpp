@@ -2,7 +2,6 @@
 #include "logging.hpp"
 #include "exception.hpp"
 
-#include <cstdint>
 #include <format>
 #include <string>
 #include <vector>
@@ -11,8 +10,9 @@ namespace nstl
 {
 namespace fs = std::filesystem;
 
-bool log_rotate(const fs::path& file_)
+bool log_rotate(const fs::path& file_, const std::uint32_t max_files_)
 {
+    NSTL2_THROW_EXCEPTION_IF(max_files_ == 0, "Maximum file must be at least 1");
     if (file_.empty())
     {
         return false;
@@ -41,6 +41,17 @@ bool log_rotate(const fs::path& file_)
         NSTL2_THROW_EXCEPTION_IF(!fs::exists(*from_itr), *from_itr << " does not exists: it cannot be a source");
         fs::rename(*from_itr, *to_itr);
         NSTL_DEBUG(*from_itr << " renamed to " << *to_itr);
+    }
+
+    while (max_files_ < next_paths.size())
+    {
+        std::error_code ec;
+        fs::remove(next_paths.back(), ec);
+        if (ec) [[unlikely]]
+        {
+            NSTL_WARNING(next_paths.back() << " cannot be removed " << ec);
+        }
+        next_paths.pop_back();
     }
 
     return true;

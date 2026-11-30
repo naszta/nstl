@@ -1,4 +1,5 @@
 #include "dns_tools.hpp"
+#include "base64.hpp"
 #include "exception.hpp"
 #include "range_print.hpp"
 
@@ -195,6 +196,11 @@ struct param_visitor
         oss << "KEYS={" << range_print(keys_, ',') << '}';
     }
     void operator()(const std::string& doh_) const { oss << "DOH=\"" << doh_ << '\"'; }
+    void operator()(const std::vector<std::uint8_t>& ech_) const
+    {
+        oss << "ECH=";
+        to_base64(ech_, std::ostream_iterator<char>{ oss });
+    }
     void operator()(const std::uint16_t port_) const { oss << "PORT=" << port_; }
     void operator()(const std::vector<std::string>& alpns_) const
     {

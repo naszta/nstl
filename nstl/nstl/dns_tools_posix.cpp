@@ -29,18 +29,6 @@ namespace nstl::net
 {
 namespace
 {
-enum SvcParamKey : uint16_t
-{
-    KEY_MANDATORY = 0,
-    KEY_ALPN = 1,
-    KEY_NO_DEF_ALPN = 2,
-    KEY_PORT = 3,
-    KEY_IPV4HINT = 4,
-    KEY_ECH = 5,
-    KEY_IPV6HINT = 6,
-    KEY_DOH_PATH = 7,
-};
-
 std::vector<svcb_param> resolve_params(const uint8_t* p, const uint8_t* end)
 {
     std::vector<svcb_param> retval;
@@ -57,7 +45,20 @@ std::vector<svcb_param> resolve_params(const uint8_t* p, const uint8_t* end)
 
         switch (key)
         {
-        case KEY_ALPN:
+        case svcb::mandatory:
+        {
+            if (len % 2 == 0)
+            {
+                std::vector<std::uint16_t> keys;
+                for (std::uint16_t idx = 0; idx < len; idx += 2)
+                {
+                    keys.push_back(ns_get16(v + idx));
+                }
+                retval.emplace_back(std::move(keys));
+            }
+            break;
+        }
+        case svcb::alpn:
         {
             std::vector<std::string> alpns;
 
@@ -82,27 +83,17 @@ std::vector<svcb_param> resolve_params(const uint8_t* p, const uint8_t* end)
             }
             break;
         }
-        case KEY_PORT:
+        case svcb::no_def_alpn:
+            retval.emplace_back(std::monostate{});
+            break;
+        case svcb::port:
             if (len == 2)
             {
                 std::uint16_t port = ns_get16(v);
                 retval.emplace_back(port);
             }
             break;
-        case KEY_MANDATORY:
-        {
-            if (len % 2 == 0)
-            {
-                std::vector<std::uint16_t> keys;
-                for (std::uint16_t idx = 0; idx < len; idx += 2)
-                {
-                    keys.push_back(ns_get16(v + idx));
-                }
-                retval.emplace_back(std::move(keys));
-            }
-            break;
-        }
-        case KEY_IPV4HINT:
+        case svcb::ipv4_hint:
         {
             if (len % ipv4_size == 0)
             {
@@ -117,7 +108,15 @@ std::vector<svcb_param> resolve_params(const uint8_t* p, const uint8_t* end)
             }
             break;
         }
-        case KEY_IPV6HINT:
+        case svcb::ech:
+        {
+            std::vector<std::uint8_t> echval;
+            echval.resize(len);
+            std::memcpy(echval.data(), v, len);
+            retval.emplace_back(std::move(echval));
+            break;
+        }
+        case svcb::ipv6_hint:
         {
             if (len % ipv6_size == 0)
             {
@@ -131,10 +130,7 @@ std::vector<svcb_param> resolve_params(const uint8_t* p, const uint8_t* end)
             }
             break;
         }
-        case KEY_NO_DEF_ALPN:
-            retval.emplace_back(std::monostate{});
-            break;
-        case KEY_DOH_PATH:
+        case svcb::doh:
         {
             std::string doh_path{ reinterpret_cast<const char*>(v), len };
             retval.emplace_back(std::move(doh_path));

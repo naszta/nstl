@@ -35,7 +35,8 @@ enum class IpClass
 };
 
 std::optional<std::vector<ipv4_addr>> ip_a_name(std::string_view name_, observer_ptr<const dns_config> cfg_ = nullptr);
-std::optional<std::vector<ipv6_addr>> ip_aaaa_name(std::string_view name_, observer_ptr<const dns_config> cfg_ = nullptr);
+std::optional<std::vector<ipv6_addr>> ip_aaaa_name(std::string_view name_,
+                                                   observer_ptr<const dns_config> cfg_ = nullptr);
 std::optional<std::vector<ip_addr_gen>> ips_name(std::string_view name_, IpClass class_ = IpClass::IpvAll,
                                                  observer_ptr<const dns_config> cfg_ = nullptr);
 std::optional<std::vector<ip_addr_gen>> ips_name_libc(std::string_view name_, IpClass class_ = IpClass::IpvAll);
@@ -60,9 +61,25 @@ struct gen_srv
 
 std::optional<std::vector<gen_srv>> srv_name(std::string_view name_, observer_ptr<const dns_config> cfg_ = nullptr);
 
+namespace svcb
+{
+enum key : std::uint16_t
+{
+    mandatory = 0,
+    alpn = 1,
+    no_def_alpn = 2,
+    port = 3,
+    ipv4_hint = 4,
+    ech = 5,
+    ipv6_hint = 6,
+    doh = 7,
+};
+}
+
 using svcb_param = std::variant<std::monostate,             // no default alpn
                                 std::vector<std::uint16_t>, // mandatory keys
-                                std::string,                // doh path
+                                std::string,                // doh
+                                std::vector<std::uint8_t>,  // ech
                                 std::uint16_t,              // port
                                 std::vector<std::string>,   // alpns
                                 std::vector<ipv4_addr>,     // ipv4 addresses

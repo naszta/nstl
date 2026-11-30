@@ -113,7 +113,9 @@ TEST(DnsTools, Svcb)
     ASSERT_TRUE(svcb_opt.has_value());
     std::ostringstream oss_svcb;
     oss_svcb << nstl::range_print(svcb_opt.value(), "; ");
-    EXPECT_EQ(oss_svcb.view(), "naszta.london 43 [ALPNS={\"h2\",\"h3\"} PORT=853]");
+    EXPECT_EQ(oss_svcb.view(),
+              "naszta.london 43 [ALPNS={\"h2\",\"h3\"} PORT=853 "
+              "ECH=AEn+DQBFKwAgACABWIHUGj4u+PIggYXcR5JF0gYk3dCRioYKAMEJmrawQgAEAAEAAQASY2xvdWRmbGFyZS1lY2guY29tAAA=]");
     NSTL_INFO("SVCB request passed " << oss_svcb.view());
 }
 

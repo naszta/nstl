@@ -23,30 +23,50 @@ struct DnsRecordDeleter
 };
 using DnsRecordPtr = std::unique_ptr<DNS_RECORDW, DnsRecordDeleter>;
 
-std::string to_utf8_view(const std::wstring_view view_)
+size_t append_wstring_view(const std::wstring_view view_, std::string& tgt_)
 {
+    if (view_.empty())
+    {
+        return 0;
+    }
     const auto size =
         ::WideCharToMultiByte(CP_UTF8, 0, view_.data(), static_cast<int>(view_.size()), nullptr, 0, nullptr, nullptr);
-    if (size < 1)
-    {
-        return std::string{};
-    }
-    std::string retval(static_cast<size_t>(size), '\0');
+    NSTL2_THROW_EXCEPTION_IF(size < 0, "Failed to convert wide to UTF8");
+    const auto pos = tgt_.size();
+    tgt_.resize(pos + size, '\0');
     NSTL2_THROW_EXCEPTION_IF(::WideCharToMultiByte(CP_UTF8, 0, view_.data(), static_cast<int>(view_.size()),
-                                                   retval.data(), size, nullptr, nullptr) <= 0,
+                                                   tgt_.data() + pos, size, nullptr, nullptr) <= 0,
                              "wstring_view failed to convert to string");
+    return size;
+}
+
+size_t append_wstring(const wchar_t* txt_, std::string& tgt_)
+{
+    return txt_ && txt_[0] != L'\0' ? append_wstring_view(txt_, tgt_) : 0;
+}
+
+std::string to_utf8_view(const std::wstring_view view_)
+{
+    std::string retval;
+    append_wstring_view(view_, retval);
     return retval;
 }
 
-std::string to_utf8(const wchar_t* text_) { return text_ && text_[0] != L'\0' ? to_utf8_view(text_) : std::string{}; }
+std::string to_utf8(const wchar_t* text_)
+{
+    std::string retval;
+    append_wstring(text_, retval);
+    return retval;
+}
 
 std::wstring to_wide_view(const std::string_view view_)
 {
-    const auto size = ::MultiByteToWideChar(CP_UTF8, 0, view_.data(), static_cast<int>(view_.size()), nullptr, 0);
-    if (size < 1)
+    if (view_.empty())
     {
         return std::wstring{};
     }
+    const auto size = ::MultiByteToWideChar(CP_UTF8, 0, view_.data(), static_cast<int>(view_.size()), nullptr, 0);
+    NSTL2_THROW_EXCEPTION_IF(size < 0, "Failed to convert UTF8 to wide (val: " << view_ << '\"');
     std::wstring retval(static_cast<size_t>(size), L'\0');
     NSTL2_THROW_EXCEPTION_IF(
         ::MultiByteToWideChar(CP_UTF8, 0, view_.data(), static_cast<int>(view_.size()), retval.data(), size) <= 0,
@@ -72,8 +92,7 @@ class sockaddr_writer
     }
 
 public:
-    explicit sockaddr_writer(max_sockaddr_buf& tgt_, std::uint16_t port_ = 0)
-        : _tgt{ tgt_ }, _port{ port_ }
+    explicit sockaddr_writer(max_sockaddr_buf& tgt_, std::uint16_t port_ = 0) : _tgt{ tgt_ }, _port{ port_ }
     {
         static_assert(sizeof(max_sockaddr_buf) >= sizeof(SOCKADDR_IN6), "MaxSa too small for SOCKADDR_IN6");
         static_assert(sizeof(ipv4_addr{}) == sizeof(IN_ADDR), "ipv4_addr size mismatch");
@@ -249,7 +268,7 @@ std::optional<std::vector<std::string>> txt_name(const std::string_view name_, o
 
         for (DWORD idx = 0; idx < item.dwStringCount; ++idx)
         {
-            target.append(to_utf8(item.pStringArray[idx]));
+            append_wstring(item.pStringArray[idx], target);
         }
 
         if (!retval.has_value())
@@ -315,24 +334,12 @@ std::optional<std::vector<gen_srv>> srv_name(const std::string_view name_, obser
 
 namespace
 {
-enum KeyValue
-{
-    Mandatory = 0,
-    Alpn = 1,
-    NoDefaultAlpn = 2,
-    Port = 3,
-    Ipv4Hint = 4,
-    Ech = 5,
-    Ipv6Hint = 6,
-    DohPath = 7,
-};
-
 std::optional<svcb_param> convert_param(const DNS_SVCB_PARAM& param_)
 {
     std::optional<svcb_param> retval;
     switch (param_.wSvcParamKey)
     {
-    case Mandatory:
+    case svcb::mandatory:
     {
         std::vector<std::uint16_t> keys;
         keys.reserve(param_.pMandatory->cMandatoryKeys);
@@ -343,7 +350,7 @@ std::optional<svcb_param> convert_param(const DNS_SVCB_PARAM& param_)
         retval.emplace(std::move(keys));
         return retval;
     }
-    case Alpn:
+    case svcb::alpn:
     {
         std::vector<std::string> alpns;
         alpns.reserve(param_.pAlpn->cIds);
@@ -356,19 +363,32 @@ std::optional<svcb_param> convert_param(const DNS_SVCB_PARAM& param_)
         retval.emplace(std::move(alpns));
         return retval;
     }
-    case NoDefaultAlpn:
+    case svcb::no_def_alpn:
         retval.emplace(std::monostate{});
         return retval;
-    case Port:
+    case svcb::port:
         retval.emplace(param_.wPort);
         return retval;
-    case DohPath:
+    case svcb::doh:
     {
         std::string doh{ param_.pszDohPath };
         retval.emplace(std::move(doh));
         return retval;
     }
-    case Ipv4Hint:
+    case svcb::ech:
+    {
+        const BYTE* echptr = param_.pUnknown->pbSvcParamValue;
+        const WORD nbytes = param_.pUnknown->cBytes;
+        if (echptr && 0 < nbytes) [[likely]]
+        {
+            std::vector<std::uint8_t> echval;
+            echval.resize(nbytes);
+            std::memcpy(echval.data(), echptr, nbytes);
+            retval.emplace(std::move(echval));
+        }
+        return retval;
+    }
+    case svcb::ipv4_hint:
     {
         std::vector<ipv4_addr> ipv4s;
         ipv4s.reserve(param_.pIpv4Hints->cIps);
@@ -380,7 +400,7 @@ std::optional<svcb_param> convert_param(const DNS_SVCB_PARAM& param_)
         retval.emplace(std::move(ipv4s));
         return retval;
     }
-    case Ipv6Hint:
+    case svcb::ipv6_hint:
     {
         std::vector<std::array<std::uint8_t, 16>> ipv6s;
         ipv6s.reserve(param_.pIpv6Hints->cIps);

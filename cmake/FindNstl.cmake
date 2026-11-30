@@ -38,6 +38,26 @@ set(NSTL_USING_STD_CHRONO ${NSTL_USING_STD_CHRONO_IMPL} CACHE BOOL "")
 MESSAGE(STATUS "Using C++20 std::chrono: ${NSTL_USING_STD_CHRONO}")
 if (NOT NSTL_USING_STD_CHRONO)
   add_compile_definitions(NSTL_USING_HH_DATE)
+  if (WIN32)
+    set(USE_SYSTEM_TZ_DB OFF CACHE BOOL "")
+  else()
+    set(USE_SYSTEM_TZ_DB ON CACHE BOOL "")
+  endif()
+  set(BUILD_TZ_LIB ON CACHE BOOL "")
+  set(COMPILE_WITH_C_LOCALE ON CACHE BOOL "")
+
+  set(NSTL_HH_DATE_VERSION v3.0.6 CACHE STRING "Howard Hinnant date version")
+  message(STATUS "Downloading Howard Hinnant date version: ${NSTL_HH_DATE_VERSION}")
+
+  FetchContent_Declare(
+    date
+    GIT_REPOSITORY https://github.com/HowardHinnant/date.git
+    GIT_TAG        ${NSTL_HH_DATE_VERSION}
+    GIT_SHALLOW    TRUE
+    SYSTEM
+    EXCLUDE_FROM_ALL
+  )
+  FetchContent_MakeAvailable(date)
 endif()
 
 if(LINUX)

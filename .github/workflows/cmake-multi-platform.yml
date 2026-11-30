@@ -52,8 +52,6 @@ jobs:
         sudo apt-get install -y build-essential git cmake libssl-dev ccache ninja-build libcurl4-openssl-dev curl libgtest-dev googletest libtbb-dev libboost-all-dev libnftables-dev intel-mkl libmkl-dev ca-certificates
 
     - uses: actions/checkout@v4
-      with:
-        submodules: 'true'
 
     - name: Set reusable strings
       # Turn repeated input strings (such as the build output directory) into step outputs. These step outputs can be used throughout the workflow file.

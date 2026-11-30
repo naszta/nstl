@@ -13,8 +13,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 
-include(cmake/FindNstl.cmake)
 include(FetchContent)
+include(cmake/FindNstl.cmake)
 include(cmake/IncludeBoost.cmake)
 include(cmake/IncludeTbb.cmake)
 include(cmake/IncludeCurl.cmake)
@@ -24,19 +24,6 @@ include(cmake/IncludeJson.cmake)
 # openssl
 if (NSTL_USING_OPENSSL)
   find_package(OpenSSL REQUIRED)
-endif()
-
-# hh date
-if (NOT NSTL_USING_STD_CHRONO)
-  if (WIN32)
-    set(USE_SYSTEM_TZ_DB OFF CACHE BOOL "")
-  else()
-    set(USE_SYSTEM_TZ_DB ON CACHE BOOL "")
-  endif()
-  set(BUILD_TZ_LIB ON CACHE BOOL "")
-  set(COMPILE_WITH_C_LOCALE ON CACHE BOOL "")
-
-  add_subdirectory(modules/date)
 endif()
 
 if (MSVC)

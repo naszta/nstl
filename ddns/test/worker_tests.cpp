@@ -87,7 +87,7 @@ config make_config(std::string table_, nstl::ddns::ddns_names_t names_)
 // additional settle period, then stops it. Returns whether `done_` was satisfied.
 bool run_until(worker& worker_, const std::function<bool()>& done_)
 {
-    std::thread runner{ [&worker_] { worker_.run(tick); } };
+    worker_.start(tick);
     const auto deadline = std::chrono::steady_clock::now() + wait_timeout;
     bool satisfied = false;
     while (std::chrono::steady_clock::now() < deadline)
@@ -100,9 +100,7 @@ bool run_until(worker& worker_, const std::function<bool()>& done_)
         std::this_thread::sleep_for(tick);
     }
     std::this_thread::sleep_for(settle_time);
-    // run() sets the enabled flag on entry; the settle period above guarantees it has started.
     worker_.stop();
-    runner.join();
     return satisfied;
 }
 } // namespace
@@ -117,7 +115,13 @@ TEST(DdnsWorker, DryRunConstructs) { EXPECT_NO_THROW((worker{ configs{}, custom_
 TEST(DdnsWorker, StopReturnsPreviousState)
 {
     worker w{ configs{}, custom_dns{}, true };
+    EXPECT_FALSE(w.is_running());
+    EXPECT_FALSE(w.stop());
+    EXPECT_TRUE(w.start(tick));
+    EXPECT_TRUE(w.is_running());
+    EXPECT_FALSE(w.start(tick));
     EXPECT_TRUE(w.stop());
+    EXPECT_FALSE(w.is_running());
     EXPECT_FALSE(w.stop());
 }
 
@@ -126,10 +130,9 @@ TEST(DdnsWorker, EmptyConfigsRunAndStop)
     recording_applier rec;
     worker w{ configs{}, custom_dns{}, rec.get() };
     // nothing to wait for: the condition never holds, so this runs until the timeout
-    std::thread runner{ [&w] { w.run(tick); } };
+    w.start(tick);
     std::this_thread::sleep_for(settle_time);
     w.stop();
-    runner.join();
     EXPECT_EQ(rec.count(), 0u);
 }
 

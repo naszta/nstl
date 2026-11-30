@@ -5,6 +5,7 @@
 #include <nstl/logger.hpp>
 #include <nstl/log_rotate.hpp>
 #include <nstl/version.hpp>
+#include <nstl/signal_barrier.hpp>
 
 #include <boost/program_options.hpp>
 
@@ -55,7 +56,7 @@ int main(int argc_, char** argv_)
         return EXIT_SUCCESS;
     }
 
-    const nstl::global_init instance;
+    const nstl::global_init instance{ true };
     const auto level = verbose ? nstl::log::level::Debug : nstl::log::level::Info;
     nstl::log_rotate(log_file);
     const auto logger = log_file.empty() ? nstl::log::Logger{ level } : nstl::log::Logger{ log_file, level };
@@ -70,6 +71,9 @@ int main(int argc_, char** argv_)
     NSTL_INFO("Binary version: " << nstl::version());
 
     nstl::ddns::worker runner{ std::move(configs), std::move(cdns), dry_run };
-    runner.run(std::chrono::seconds{ 1 });
+    nstl::SignalBarrier barrier;
+    runner.start();
+    barrier.wait();
+    runner.stop();
     return EXIT_SUCCESS;
 }

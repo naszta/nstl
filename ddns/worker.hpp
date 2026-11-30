@@ -43,12 +43,14 @@ class worker
     };
     using named_addresses = tbb::concurrent_hash_map<std::string, names_item>;
 
-    std::atomic_bool _enabled{ true };
+    std::atomic_bool _enabled{ false };
     configs _configs;
     rule_applier _applier;
     named_addresses _cache;
     time_point _regular_log;
     std::shared_ptr<const net::dns_config> _cfg;
+
+    std::thread _worker;
 
     void _check_items();
     void _logging();
@@ -56,19 +58,13 @@ class worker
 public:
     worker(configs configs_, custom_dns cdns_, bool dry_run_ = false);
     worker(configs configs_, custom_dns cdns_, rule_applier applier_);
+    ~worker();
+    worker(const worker&) = delete;
+    worker& operator=(const worker&) = delete;
 
-    template <class Rep, class Period> void run(std::chrono::duration<Rep, Period> dur_)
-    {
-        _enabled = true;
-        while (_enabled)
-        {
-            this->_check_items();
-            this->_logging();
-            std::this_thread::sleep_for(dur_);
-        }
-    }
-
+    bool start(std::chrono::nanoseconds period_ = std::chrono::seconds{1});
     bool stop();
+    bool is_running() const { return _enabled; }
 };
 
 } // namespace nstl::ddns

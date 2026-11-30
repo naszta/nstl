@@ -69,6 +69,8 @@ worker::worker(configs configs_, custom_dns cdns_, rule_applier applier_)
     NSTL2_THROW_EXCEPTION_IF(!_applier, "rule applier is empty");
 }
 
+worker::~worker() { this->stop(); }
+
 void worker::names_item::check_item(const std::string& name_, const config& cfg_, const rule_applier& apply_,
                                     observer_ptr<const net::dns_config> dns_cfg_)
 {
@@ -143,5 +145,32 @@ void worker::_logging()
     }
 }
 
-bool worker::stop() { return _enabled.exchange(false); }
+bool worker::start(const std::chrono::nanoseconds period_)
+{
+    NSTL2_THROW_EXCEPTION_IF(period_ <= std::chrono::nanoseconds::zero(), "Period cannot be equal or less than 0 ns");
+    if (!_enabled.exchange(true))
+    {
+        _worker = std::thread{ [this, period_]()
+                               {
+                                   while (_enabled)
+                                   {
+                                       this->_check_items();
+                                       this->_logging();
+                                       std::this_thread::sleep_for(period_);
+                                   }
+            } };
+        return true;
+    }
+    return false;
+}
+
+bool worker::stop()
+{
+    if (_enabled.exchange(false))
+    {
+        _worker.join();
+        return true;
+    }
+    return false;
+}
 } // namespace nstl::ddns

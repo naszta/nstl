@@ -26,6 +26,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         build_type: [Release]
         c_compiler: [gcc, clang, cl]
+        std_chrono: [ON, OFF]
         include:
           - os: windows-latest
             c_compiler: cl
@@ -43,6 +44,10 @@ jobs:
             c_compiler: clang
           - os: ubuntu-latest
             c_compiler: cl
+          - c_compiler: gcc
+            std_chrono: OFF
+          - c_compiler: cl
+            std_chrono: OFF
 
     steps:
     - name: Install packages (Linux)
@@ -60,9 +65,18 @@ jobs:
       run: |
         echo "build-output-dir=${{ github.workspace }}/build" >> "$GITHUB_OUTPUT"
 
-    - name: Configure CMake
-      # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
-      # See https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html?highlight=cmake_build_type
+    - name: Configure CMake (clang)
+      if: matrix.c_compiler == 'clang'
+      run: >
+        cmake -B ${{ steps.strings.outputs.build-output-dir }}
+        -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
+        -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
+        -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+        -DNSTL_USING_STD_CHRONO=${{ matrix.std_chrono }}
+        -S ${{ github.workspace }}
+
+    - name: Configure CMake (gcc or cl)
+      if: matrix.c_compiler != 'clang'
       run: >
         cmake -B ${{ steps.strings.outputs.build-output-dir }}
         -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}

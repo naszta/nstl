@@ -168,10 +168,9 @@ LoggerFormatter::LoggerFormatter(const LogTimeZone& tz_, const level::values lev
         level::toStream(header, _level);
         header << "\",";
         // time
-        const auto now_tp = tz_.now();
-        header << "\"time\":";
-        header << now_tp.time_since_epoch().count();
-        header << ',';
+        header << "\"time\":\"";
+        tz_.printStamp(header);
+        header << "\",";
         // thread id
         header << "\"tid\":";
         header << std::this_thread::get_id();
@@ -209,9 +208,18 @@ void LoggerFormatter::operator()() const
             std::ostringstream oss;
             oss << '{';
             oss << _json.value();
-            oss << "\"msg\":\"";
-            json::ranges::escape_json(current_log, std::ostream_iterator<char>{ oss });
-            oss << "\"}";
+            oss << "\"msg\":";
+            if (current_log.empty())
+            {
+                oss << "null";
+            }
+            else
+            {
+                oss << '\"';
+                json::ranges::escape_json(current_log, std::ostream_iterator<char>{ oss });
+                oss << '\"';
+            }
+            oss << '}';
             tgt(_level, oss.view());
         }
         else

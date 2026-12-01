@@ -38,11 +38,12 @@ SET(nstltestSrcs
   math_tests.cpp
   handle_raii_tests.cpp
   global_init_tests.cpp
+  json_escape_tests.cpp
 )
 
 ADD_EXECUTABLE(nstltest ${nstltestSrcs})
 
-TARGET_LINK_LIBRARIES(nstltest nstllib GTest::gtest Boost::headers Boost::program_options)
+TARGET_LINK_LIBRARIES(nstltest nstllib GTest::gtest Boost::headers Boost::program_options nlohmann_json::nlohmann_json)
 
 include(GoogleTest)
 gtest_discover_tests(nstltest)

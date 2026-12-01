@@ -49,15 +49,19 @@ values getLevel();
 bool isLevelActive(values level);
 } // namespace level
 
+bool set_json_logging(bool json_);
+bool get_json_logging();
+
 using LogFunc = std::function<void(level::values level, std::string_view line)>;
 LogFunc& logger();
 
 class LogTimeZone
 {
 public:
-    using time_point = std::chrono::system_clock::time_point;
+    using time_point = date::sys_time<std::chrono::nanoseconds>;
     using clock_fn = std::function<time_point()>;
 
+    time_point now() const;
 private:
     const clock_fn _clock;
     const date::time_zone* _zone{ nullptr };
@@ -65,7 +69,6 @@ private:
     mutable std::shared_mutex _lock;
 
     inline const date::time_zone* _parse_zone(const std::string_view zone_) const;
-    inline time_point _now() const;
 
 public:
     static LogTimeZone& tz_instance(clock_fn fn_ = clock_fn{});
@@ -100,6 +103,7 @@ public:
     std::string_view logLine() const;
 
 private:
+    std::optional<std::string> _json;
     const level::values _level{ level::Debug };
     std::ostringstream _oss;
 };

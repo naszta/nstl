@@ -26,6 +26,7 @@ SET(nstllibHdrs
   nstl/handle_raii.hpp
   nstl/http_client.hpp
   nstl/ip_tools.hpp
+  nstl/json_escape.hpp
   nstl/logger.hpp
   nstl/logging.hpp
   nstl/log_rotate.hpp
@@ -134,4 +135,3 @@ endif()
 target_link_libraries(nstllib PRIVATE ${nstllib_private_dependencies} PUBLIC ${nstllib_public_dependencies})
 
 set_target_properties(nstllib PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-

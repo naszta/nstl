@@ -23,6 +23,7 @@ int main(int argc_, char** argv_)
     bool show_help = false;
     bool dry_run = false;
     bool show_version = false;
+    bool json_log = true;
     std::string config_file;
     std::string log_file;
 
@@ -31,8 +32,9 @@ int main(int argc_, char** argv_)
                        "config file path")("logfile,l", po::value(&log_file), "log file (if not set: stdout)")(
         "dry,d", po::bool_switch(&dry_run)->implicit_value(true),
         "dry run")("verbose,v", po::bool_switch(&verbose)->implicit_value(true),
-                   "Verbose logs")("help,h", po::bool_switch(&show_help)->implicit_value(true),
-                                   "Show help")("version", po::bool_switch(&show_version)->implicit_value(true), "Show version");
+                   "Verbose logs")("help,h", po::bool_switch(&show_help)->implicit_value(true), "Show help")(
+        "version", po::bool_switch(&show_version)->implicit_value(true),
+        "Show version")("json,j", po::value(&json_log), "json logging");
     po::variables_map vm;
     try
     {
@@ -57,6 +59,7 @@ int main(int argc_, char** argv_)
     }
 
     const nstl::global_init instance{ true };
+    nstl::log::set_json_logging(json_log);
     const auto level = verbose ? nstl::log::level::Debug : nstl::log::level::Info;
     nstl::log_rotate(log_file);
     const auto logger = log_file.empty() ? nstl::log::Logger{ level } : nstl::log::Logger{ log_file, level };

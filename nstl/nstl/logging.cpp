@@ -1,5 +1,6 @@
 #include "logging.hpp"
 #include "exception.hpp"
+#include "json_escape.hpp"
 #include "string.hpp"
 
 #include <cstdlib>
@@ -18,6 +19,7 @@ namespace nstl::log
 namespace
 {
 std::atomic<level::int_type> current_level{ static_cast<level::int_type>(level::Info) };
+std::atomic_bool json_logging{false};
 
 constexpr std::array<std::string_view, 5> log_levels{ "DEBUG", "INFO", "WARNING", "ERROR", "TERMINATE" };
 } // namespace
@@ -52,6 +54,9 @@ level::values level::getLevel() { return static_cast<level::values>(current_leve
 
 bool level::isLevelActive(const level::values level) { return getLevel() <= level; }
 
+bool set_json_logging(const bool json_) { return json_logging.exchange(json_); }
+bool get_json_logging() { return json_logging.load(std::memory_order::relaxed); }
+
 LogFunc& logger()
 {
     static LogFunc instance;
@@ -75,7 +80,7 @@ const date::time_zone* LogTimeZone::_parse_zone(const std::string_view zone_) co
     }
 }
 
-LogTimeZone::time_point LogTimeZone::_now() const
+LogTimeZone::time_point LogTimeZone::now() const
 {
     if (_clock) [[unlikely]]
     {
@@ -109,7 +114,7 @@ void LogTimeZone::setZone(std::optional<std::string> zone_)
 
 std::ostringstream& LogTimeZone::printStamp(std::ostringstream& oss_) const
 {
-    const auto utc_now = _now();
+    const auto utc_now = now();
     std::shared_lock sl{ _lock };
     if (_zone)
     {
@@ -155,11 +160,41 @@ LoggerFormatter::LoggerFormatter(const LogTimeZone& tz_, const level::values lev
                                  const int line_)
     : _level{ level_ }
 {
-    tz_.printStamp(_oss) << delimiter;
-    _oss << file_ << ':' << line_ << delimiter;
-    _oss << std::this_thread::get_id() << delimiter;
-    level::toStream(_oss, _level);
-    _oss << delimiter;
+    if (json_logging.load(std::memory_order::relaxed))
+    {
+        std::ostringstream header;
+        // level
+        header << "\"level\":\"";
+        level::toStream(header, _level);
+        header << "\",";
+        // time
+        const auto now_tp = tz_.now();
+        header << "\"time\":";
+        header << now_tp.time_since_epoch().count();
+        header << ',';
+        // thread id
+        header << "\"tid\":";
+        header << std::this_thread::get_id();
+        header << ',';
+        // file
+        header << "\"file\":\"";
+        json::ranges::escape_json(file_, std::ostream_iterator<char>{ header });
+        header << "\",";
+        // line
+        header << "\"line\":";
+        header << line_;
+        header << ',';
+        // emplace
+        _json.emplace(header.str());
+    }
+    else
+    {
+        tz_.printStamp(_oss) << delimiter;
+        _oss << file_ << ':' << line_ << delimiter;
+        _oss << std::this_thread::get_id() << delimiter;
+        level::toStream(_oss, _level);
+        _oss << delimiter;
+    }
 }
 
 LoggerFormatter::~LoggerFormatter() = default;
@@ -168,7 +203,21 @@ void LoggerFormatter::operator()() const
 {
     if (const auto tgt = logger()) [[likely]]
     {
-        tgt(_level, this->logLine());
+        if (_json.has_value())
+        {
+            const auto current_log = _oss.view();
+            std::ostringstream oss;
+            oss << '{';
+            oss << _json.value();
+            oss << "\"msg\":\"";
+            json::ranges::escape_json(current_log, std::ostream_iterator<char>{ oss });
+            oss << "\"}";
+            tgt(_level, oss.view());
+        }
+        else
+        {
+            tgt(_level, this->logLine());
+        }
     }
 }
 

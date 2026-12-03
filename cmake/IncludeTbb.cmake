@@ -4,7 +4,7 @@ find_package(TBB QUIET)
 if (TBB_FOUND)
   message(STATUS "TBB found locally")
 else()
-  set(NSTL_TBB_VERSION v2023.1.0 CACHE STRING "intel TBB version")
+  set(NSTL_TBB_VERSION v2023.2.0 CACHE STRING "intel TBB version")
   message(STATUS "Downloading oneTBB version: ${NSTL_TBB_VERSION}")
   FetchContent_Declare(
     TBB

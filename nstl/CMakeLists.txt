@@ -1,10 +1,8 @@
 PROJECT(nstllib LANGUAGES CXX)
 
-find_package(Boost COMPONENTS headers serialization program_options tokenizer)
 find_package(CURL COMPONENTS HTTPS SSL)
 
 if (NSTL_USING_OPENSSL)
-  find_package(OpenSSL REQUIRED)
   include_directories(${OPENSSL_INCLUDE_DIR})
 endif()
 

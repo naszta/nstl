@@ -26,7 +26,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         build_type: [Release]
         c_compiler: [gcc, clang, cl]
-        std_chrono: [ON, OFF]
+        std_chrono: [ON, OFF, AUTO]
         include:
           - os: windows-latest
             c_compiler: cl
@@ -48,6 +48,10 @@ jobs:
             std_chrono: OFF
           - c_compiler: cl
             std_chrono: OFF
+          - c_compiler: gcc
+            std_chrono: ON
+          - c_compiler: cl
+            std_chrono: ON
 
     steps:
     - name: Install packages (Linux)
@@ -56,7 +60,7 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y build-essential git cmake libssl-dev ccache ninja-build libcurl4-openssl-dev curl libgtest-dev googletest libtbb-dev libboost-all-dev libnftables-dev intel-mkl libmkl-dev ca-certificates
 
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Set reusable strings
       # Turn repeated input strings (such as the build output directory) into step outputs. These step outputs can be used throughout the workflow file.
@@ -66,7 +70,7 @@ jobs:
         echo "build-output-dir=${{ github.workspace }}/build" >> "$GITHUB_OUTPUT"
 
     - name: Configure CMake (clang)
-      if: matrix.c_compiler == 'clang'
+      if: matrix.c_compiler == 'clang' && matrix.std_chrono != 'AUTO'
       run: >
         cmake -B ${{ steps.strings.outputs.build-output-dir }}
         -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}
@@ -75,8 +79,8 @@ jobs:
         -DNSTL_USING_STD_CHRONO=${{ matrix.std_chrono }}
         -S ${{ github.workspace }}
 
-    - name: Configure CMake (gcc or cl)
-      if: matrix.c_compiler != 'clang'
+    - name: Configure CMake (auto)
+      if: matrix.std_chrono == 'AUTO'
       run: >
         cmake -B ${{ steps.strings.outputs.build-output-dir }}
         -DCMAKE_CXX_COMPILER=${{ matrix.cpp_compiler }}

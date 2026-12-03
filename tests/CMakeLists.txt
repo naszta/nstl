@@ -6,6 +6,7 @@ INCLUDE_DIRECTORIES(
 
 SET(nstltestSrcs
   main.cpp
+  realip_tests.cpp
   log_rotate_tests.cpp
   ping_tests.cpp
   csv_dict_reader_tests.cpp
@@ -43,7 +44,7 @@ SET(nstltestSrcs
 
 ADD_EXECUTABLE(nstltest ${nstltestSrcs})
 
-TARGET_LINK_LIBRARIES(nstltest nstllib GTest::gtest Boost::headers Boost::program_options nlohmann_json::nlohmann_json)
+TARGET_LINK_LIBRARIES(nstltest nstllib realiplib GTest::gtest Boost::headers Boost::program_options nlohmann_json::nlohmann_json)
 
 include(GoogleTest)
 gtest_discover_tests(nstltest)

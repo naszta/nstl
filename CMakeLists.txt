@@ -1,7 +1,4 @@
 cmake_minimum_required(VERSION 3.28)
-if(POLICY CMP0167)
-  cmake_policy(SET CMP0167 NEW)
-endif()
 if (POLICY CMP0148)
   cmake_policy(SET CMP0148 NEW)
 endif()
@@ -20,11 +17,6 @@ include(cmake/IncludeTbb.cmake)
 include(cmake/IncludeCurl.cmake)
 include(cmake/IncludeGTest.cmake)
 include(cmake/IncludeJson.cmake)
-
-# openssl
-if (NSTL_USING_OPENSSL)
-  find_package(OpenSSL REQUIRED)
-endif()
 
 if (MSVC)
   add_compile_options(/W4 /WX /Zc:__cplusplus)

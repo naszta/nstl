@@ -1,5 +1,9 @@
 set(BOOST_ENABLE_CMAKE ON)
-find_package(Boost COMPONENTS headers serialization program_options tokenizer QUIET)
+if(POLICY CMP0167)
+  cmake_policy(SET CMP0167 NEW)
+endif()
+
+find_package(Boost 1.70.0 COMPONENTS headers serialization program_options tokenizer QUIET)
 if (Boost_FOUND)
   message(STATUS "Boost found locally")
 else()

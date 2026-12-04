@@ -6,21 +6,24 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <thread>
 #include <optional>
 
 namespace nstl::realip
 {
+class stats;
 
 class server_group
 {
     const std::uint16_t _dport{ 0 };
+    const std::shared_ptr<stats> _stats;
     net::socket _fd;
     std::thread _worker;
     std::atomic_bool _running{ false };
 
 public:
-    server_group(nstl::net::IpClass family_, std::uint16_t port_);
+    server_group(nstl::net::IpClass family_, std::uint16_t port_, std::shared_ptr<stats> stats_);
     ~server_group();
     server_group(const server_group&) = delete;
     server_group& operator=(const server_group&) = delete;
@@ -30,11 +33,13 @@ public:
 
 class server
 {
+    std::shared_ptr<stats> _stats;
     std::optional<server_group> _ip4;
     std::optional<server_group> _ip6;
 
 public:
     explicit server(std::uint16_t port_, net::IpClass family_ = net::IpClass::IpvAll);
+    std::shared_ptr<const stats> get_stats() const { return _stats; }
 };
 
 } // namespace nstl::realip

@@ -19,6 +19,12 @@
 
 namespace nstl::net
 {
+enum class protocol
+{
+    tcp,
+    udp,
+};
+
 class socket
 {
     SOCKET _fd{ INVALID_SOCKET };
@@ -28,7 +34,7 @@ public:
     static constexpr std::uint32_t invalid = std::numeric_limits<std::uint32_t>::max();
 
     socket();
-    explicit socket(IpClass family_, bool udp_ = false);
+    socket(IpClass family_, protocol prot_);
     ~socket();
     socket(const socket&) = delete;
     socket& operator=(const socket&) = delete;

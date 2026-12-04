@@ -22,18 +22,34 @@ namespace nstl::net
 {
 socket::socket() = default;
 
-socket::socket(const IpClass family_, const bool udp_)
+namespace
+{
+int prot_converter(const protocol prot_)
+{
+    switch (prot_)
+    {
+    case protocol::tcp:
+        return IPPROTO_TCP;
+    case protocol::udp:
+        return IPPROTO_UDP;
+    default:
+        NSTL2_THROW_EXCEPTION("unknown protocol");
+    }
+}
+} // namespace
+
+socket::socket(const IpClass family_, const protocol prot_)
 {
     switch (family_)
     {
     case IpClass::Ipv4:
         _family = AF_INET;
-        _fd = ::socket(_family, SOCK_DGRAM, udp_ ? IPPROTO_UDP : IPPROTO_TCP);
+        _fd = ::socket(_family, SOCK_DGRAM, prot_converter(prot_));
         break;
     case IpClass::Ipv6:
     {
         _family = AF_INET6;
-        _fd = ::socket(_family, SOCK_DGRAM, udp_ ? IPPROTO_UDP : IPPROTO_TCP);
+        _fd = ::socket(_family, SOCK_DGRAM, prot_converter(prot_));
 
         std::int32_t ivp6_only = 1;
         if (::setsockopt(_fd, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&ivp6_only), sizeof(ivp6_only)) <

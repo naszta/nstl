@@ -1,5 +1,6 @@
 #include "server.hpp"
 #include "msg_tools.hpp"
+#include "stats.hpp"
 
 #include <nstl/exception.hpp>
 #include <nstl/ip_tools.hpp>
@@ -10,7 +11,6 @@
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
-#include <io.h>
 #else
 #include <sys/socket.h>
 #include <arpa/inet.h>
@@ -19,9 +19,10 @@
 namespace nstl::realip
 {
 
-server_group::server_group(nstl::net::IpClass family_, std::uint16_t dport_)
-    : _dport{ dport_ }, _fd{ family_, true }
+server_group::server_group(nstl::net::IpClass family_, std::uint16_t dport_, std::shared_ptr<stats> stats_)
+    : _dport{ dport_ }, _stats{ std::move(stats_) }, _fd{ family_, net::protocol::udp }
 {
+    NSTL2_THROW_EXCEPTION_IF(!_stats, "Stats must not be nullptr");
     NSTL2_THROW_EXCEPTION_IF(!_fd.valid(), "IPv4 socket cannot be opened");
     NSTL2_THROW_EXCEPTION_IF(!_fd.bind(_dport), dport_ << " bind failed");
     _fd.disable_udp_conn_reset();
@@ -88,6 +89,7 @@ void server_group::recv()
             _running = false;
             return;
         }
+        _stats->new_msg();
 
         if (msg_size != expected_payload.size())
         {
@@ -111,26 +113,30 @@ void server_group::recv()
             continue;
         }
 
-        if (!_fd.sendto(std::span<const char>{ buffer.data(), resp_size }, destination, dport))
+        if (_fd.sendto(std::span<const char>{ buffer.data(), resp_size }, destination, dport))
+        {
+            _stats->done();
+        }
+        else
         {
             NSTL_WARNING_THROTTLED(std::chrono::seconds{ 10 }, "UDP send failed");
         }
     }
 }
 
-server::server(std::uint16_t port_, net::IpClass family_)
+server::server(std::uint16_t port_, net::IpClass family_) : _stats{ std::make_shared<stats>() }
 {
     switch (family_)
     {
     case net::IpClass::Ipv4:
-        _ip4.emplace(net::IpClass::Ipv4, port_);
+        _ip4.emplace(net::IpClass::Ipv4, port_, _stats);
         break;
     case net::IpClass::Ipv6:
-        _ip6.emplace(net::IpClass::Ipv6, port_);
+        _ip6.emplace(net::IpClass::Ipv6, port_, _stats);
         break;
     case net::IpClass::IpvAll:
-        _ip4.emplace(net::IpClass::Ipv4, port_);
-        _ip6.emplace(net::IpClass::Ipv6, port_);
+        _ip4.emplace(net::IpClass::Ipv4, port_, _stats);
+        _ip6.emplace(net::IpClass::Ipv6, port_, _stats);
         break;
     default:
         NSTL2_THROW_EXCEPTION("Unknown IP class");

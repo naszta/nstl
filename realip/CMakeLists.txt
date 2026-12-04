@@ -10,6 +10,7 @@ SET(realiplibHdrs
     msg_tools.hpp
     server.hpp
     socket.hpp
+    stats.hpp
 )
 
 SET(realiplibSrcs
@@ -18,6 +19,7 @@ SET(realiplibSrcs
     msg_tools.cpp
     server.cpp
     socket.cpp
+    stats.cpp
 )
 
 add_library(realiplib ${realiplibSrcs} ${realiplibHdrs})

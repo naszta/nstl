@@ -59,7 +59,7 @@ select_addresses(const std::vector<net::ip_addr_gen>& target_, const net::IpClas
 client_group::client_group(net::IpClass family_, const result_cb& result_, is_our_target checker_,
                            id_checker id_checker_, std::shared_ptr<std::atomic_int> workers_)
     : _family{ family_ }, _result{ result_ }, _checker{ std::move(checker_) }, _id_checker{ std::move(id_checker_) },
-      _workers{ std::move(workers_) }, _fd{ _family, true }
+      _workers{ std::move(workers_) }, _fd{ _family, net::protocol::udp }
 {
     NSTL2_THROW_EXCEPTION_IF(!_checker, "checker is not valid");
     NSTL2_THROW_EXCEPTION_IF(!_id_checker, "id checker is not valid");

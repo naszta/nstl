@@ -12,6 +12,8 @@ WorkingDirectory=/var/log
 Restart=always
 RestartSec=120
 KillMode=process
+User=netonly
+Group=netonly
 
 [Install]
 WantedBy=multi-user.target

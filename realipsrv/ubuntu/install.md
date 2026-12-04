@@ -1,6 +1,13 @@
 # Ubuntu/Debian service install
 
-Installing the current module:
+- Create non login user:
+
+```sh
+sudo useradd -M netonly
+sudo usermod -L netonly
+```
+
+- Installing the current module:
 
 ```sh
   sudo install -m 644 realipsrv/ubuntu/realip-udp.service /etc/systemd/system/realip-udp.service

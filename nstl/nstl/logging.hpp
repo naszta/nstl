@@ -121,12 +121,42 @@ private:
         }                                                                                              \
     } while (false)
 
+
+#define NSTL_LOG_LEVEL_THROTTLED_IMPL(loglevel, duration, details, help)                               \
+    do                                                                                                 \
+    {                                                                                                  \
+        thread_local std::chrono::steady_clock::time_point _last_log__;                                \
+        const auto _now__ = std::chrono::steady_clock::now();                                          \
+        if (duration < _now__ - _last_log__ && ::nstl::log::level::isLevelActive(loglevel)) [[help]]   \
+        {                                                                                              \
+            _last_log__ = _now__;                                                                      \
+            ::nstl::log::LoggerFormatter __logger_{ ::nstl::log::LogTimeZone::tz_instance(), loglevel, \
+                                                    ::nstl::safe_basename_view(__FILE__), __LINE__ };  \
+            __logger_.target() << details;                                                             \
+            __logger_();                                                                               \
+        }                                                                                              \
+    } while (false)
+
+
 #define NSTL_LOG_LEVEL(loglevel, details) NSTL_LOG_LEVEL_IMPL(loglevel, details, likely)
+#define NSTL_LOG_LEVEL_THROTTLED(loglevel, duration, details) \
+    NSTL_LOG_LEVEL_THROTTLED_IMPL(loglevel, duration, details, unlikely)
 
 #define NSTL_DEBUG(details) NSTL_LOG_LEVEL_IMPL(::nstl::log::level::values::Debug, details, unlikely)
 #define NSTL_INFO(details) NSTL_LOG_LEVEL(::nstl::log::level::values::Info, details)
 #define NSTL_WARNING(details) NSTL_LOG_LEVEL(::nstl::log::level::values::Warning, details)
 #define NSTL_ERROR(details) NSTL_LOG_LEVEL(::nstl::log::level::values::Error, details)
 #define NSTL_TERMINATE(details) NSTL_LOG_LEVEL(::nstl::log::level::values::Terminate, details)
+
+#define NSTL_DEBUG_THROTTLED(duration, details) \
+    NSTL_LOG_LEVEL_THROTTLED(::nstl::log::level::values::Debug, duration, details)
+#define NSTL_INFO_THROTTLED(duration, details) \
+    NSTL_LOG_LEVEL_THROTTLED(::nstl::log::level::values::Info, duration, details)
+#define NSTL_WARNING_THROTTLED(duration, details) \
+    NSTL_LOG_LEVEL_THROTTLED(::nstl::log::level::values::Warning, duration, details)
+#define NSTL_ERROR_THROTTLED(duration, details) \
+    NSTL_LOG_LEVEL_THROTTLED(::nstl::log::level::values::Error, duration, details)
+#define NSTL_TERMINATE_THROTTLED(duration, details) \
+    NSTL_LOG_LEVEL_THROTTLED(::nstl::log::level::values::Terminate, duration, details)
 
 #endif

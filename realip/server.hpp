@@ -1,9 +1,8 @@
 #ifndef _NSTL_REALIP_SERVER
 #define _NSTL_REALIP_SERVER 1
 
-#include <nstl/dns_tools.hpp>
-
-#include "fwd.hpp"
+#include <nstl/ip_class.hpp>
+#include "socket.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -15,11 +14,10 @@ namespace nstl::realip
 
 class server_group
 {
-    const int _family{ 0 };
     const std::uint16_t _dport{ 0 };
+    net::socket _fd;
     std::thread _worker;
     std::atomic_bool _running{ false };
-    SOCKET _sockfd{ INVALID_SOCKET };
 
 public:
     server_group(nstl::net::IpClass family_, std::uint16_t port_);
@@ -28,7 +26,6 @@ public:
     server_group& operator=(const server_group&) = delete;
 
     void recv();
-    SOCKET get() const { return _sockfd; }
 };
 
 class server
@@ -37,7 +34,7 @@ class server
     std::optional<server_group> _ip6;
 
 public:
-    explicit server(std::uint16_t port_);
+    explicit server(std::uint16_t port_, net::IpClass family_ = net::IpClass::IpvAll);
 };
 
 } // namespace nstl::realip

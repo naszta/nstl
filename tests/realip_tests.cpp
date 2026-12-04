@@ -52,15 +52,12 @@ TEST(RealIp, ClientTest)
     try
     {
         constexpr std::uint16_t server_port{ 1024 };
-        nstl::realip::server_group basic_server{ nstl::net::IpClass::Ipv4, server_port };
+        nstl::realip::server basic_server{ server_port, nstl::net::IpClass::Ipv4 };
 
-        const auto localhost_opt = nstl::net::parse_ip4_address("127.0.0.1");
-        ASSERT_TRUE(localhost_opt.has_value());
-        const std::vector<nstl::net::ip_addr_gen> server{ localhost_opt.value() };
         const auto res = std::make_shared<test_results>();
 
-        nstl::realip::client client{ server, [res](const nstl::net::ip_addr_gen& ip_) { std::visit(*res, ip_); },
-                                     server_port };
+        nstl::realip::client client{ "localhost", [res](const nstl::net::ip_addr_gen& ip_) { std::visit(*res, ip_); },
+                                     server_port, nstl::net::IpClass::Ipv4 };
 
         EXPECT_TRUE(client.send());
 

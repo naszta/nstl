@@ -44,7 +44,7 @@ SET(nstltestSrcs
 
 ADD_EXECUTABLE(nstltest ${nstltestSrcs})
 
-TARGET_LINK_LIBRARIES(nstltest nstllib realiplib GTest::gtest Boost::headers Boost::program_options nlohmann_json::nlohmann_json)
+TARGET_LINK_LIBRARIES(nstltest realiplib GTest::gtest Boost::headers Boost::program_options nlohmann_json::nlohmann_json)
 
 include(GoogleTest)
 gtest_discover_tests(nstltest)

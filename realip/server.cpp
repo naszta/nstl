@@ -1,5 +1,5 @@
 #include "server.hpp"
-#include "socket_tools.hpp"
+#include "msg_tools.hpp"
 
 #include <nstl/exception.hpp>
 #include <nstl/ip_tools.hpp>
@@ -18,28 +18,13 @@
 
 namespace nstl::realip
 {
-namespace
-{
-int ip_class_to_family(net::IpClass family_)
-{
-    switch (family_)
-    {
-    case net::IpClass::Ipv4:
-        return AF_INET;
-    case net::IpClass::Ipv6:
-        return AF_INET6;
-    case net::IpClass::IpvAll:
-    default:
-        NSTL2_THROW_EXCEPTION("IP class not supported");
-    }
-}
-} // namespace
 
 server_group::server_group(nstl::net::IpClass family_, std::uint16_t dport_)
-    : _family{ ip_class_to_family(family_) }, _dport{ dport_ }, _sockfd{ ::socket(_family, SOCK_DGRAM, IPPROTO_UDP) }
+    : _dport{ dport_ }, _fd{ family_, true }
 {
-    NSTL2_THROW_EXCEPTION_IF(_sockfd == INVALID_SOCKET, "IPv4 socket cannot be opened");
-    bind_port(_sockfd, _dport, _family);
+    NSTL2_THROW_EXCEPTION_IF(!_fd.valid(), "IPv4 socket cannot be opened");
+    NSTL2_THROW_EXCEPTION_IF(!_fd.bind(_dport), dport_ << " bind failed");
+    _fd.disable_udp_conn_reset();
     _running = true;
     _worker = std::thread{ &server_group::recv, this };
 }
@@ -50,28 +35,31 @@ server_group::~server_group()
     {
         _worker.join();
     }
-    closesocket(_sockfd);
-    _sockfd = INVALID_SOCKET;
 }
 
 namespace
 {
-int create_response(char* target_, const sockaddr_storage& address, std::uint32_t payload_)
+// target_ holds the validated request: keep its fixed header and random id, replace the rest with the response
+size_t create_response(std::span<char> target_, const sockaddr_storage& address)
 {
-    std::memcpy(target_, &payload_, sizeof(std::uint32_t));
-    target_ += sizeof(std::uint32_t);
+    static_assert(required_space <= message_size, "Invalid response buffer");
+    const auto resp_payload = htonl(response_hdr_value);
+    std::memcpy(target_.data(), &resp_payload, msg_hdr_fixed);
+    std::memset(target_.data() + msg_hdr_full_size, 0, message_size - msg_hdr_full_size);
 
     if (address.ss_family == AF_INET)
     {
+        target_[msg_hdr_full_size] = net::ipv4_size;
         auto ptr = reinterpret_cast<const sockaddr_in*>(&address);
-        std::memcpy(target_, &ptr->sin_addr, net::ipv4_size);
-        return net::ipv4_size + sizeof(std::uint32_t);
+        std::memcpy(target_.data() + msg_hdr_full_size + 1, &ptr->sin_addr, net::ipv4_size);
+        return message_size;
     }
     if (address.ss_family == AF_INET6)
     {
+        target_[msg_hdr_full_size] = net::ipv6_size;
         auto ptr = reinterpret_cast<const sockaddr_in6*>(&address);
-        std::memcpy(target_, &ptr->sin6_addr, net::ipv6_size);
-        return net::ipv6_size + sizeof(std::uint32_t);
+        std::memcpy(target_.data() + msg_hdr_full_size + 1, &ptr->sin6_addr, net::ipv6_size);
+        return message_size;
     }
 
     return 0;
@@ -80,61 +68,72 @@ int create_response(char* target_, const sockaddr_storage& address, std::uint32_
 
 void server_group::recv()
 {
-    std::array<char, 1500> buffer;
-    set_recv_timeout(_sockfd, std::chrono::milliseconds{ 300 });
+    const auto expected_payload = msg_payload(false);
 
-    sockaddr_storage src_address;
-    std::memset(&src_address, 0, sizeof(sockaddr_storage));
+    std::vector<char> buffer;
+    buffer.resize(max_udp_size);
+    sockaddr_storage address;
+
+    _fd.recv_timeout(std::chrono::milliseconds{ 300 });
 
     while (_running)
     {
-        socklen_t src_address_len = static_cast<socklen_t>(sizeof(sockaddr_storage));
-        int n = ::recvfrom(_sockfd, buffer.data(), static_cast<int>(buffer.size()), 0,
-                           reinterpret_cast<sockaddr*>(&src_address), &src_address_len);
-        if (n < 0)
+        const auto msg_size = _fd.receive(buffer, address);
+        if (msg_size == 0)
         {
-            if (is_recv_timeout())
-            {
-                continue;
-            }
-            NSTL_ERROR("UDP socket receive error");
+            continue;
+        }
+        if (msg_size == net::socket::invalid) [[unlikely]]
+        {
+            _running = false;
             return;
         }
-        const auto expected_payload = ipv6_payload(src_address.ss_family);
-        if (expected_payload == 0)
+
+        if (msg_size != expected_payload.size())
         {
             continue;
         }
-        if (n != sizeof(expected_payload))
-        {
-            continue;
-        }
-        if (std::memcmp(&expected_payload, buffer.data(), sizeof(expected_payload)) != 0)
+        if (std::memcmp(expected_payload.data(), buffer.data(), msg_hdr_fixed) != 0)
         {
             continue;
         }
 
-        const int resp_size = create_response(buffer.data(), src_address, expected_payload);
-        if (resp_size <= 0)
+        const auto resp_size = create_response(buffer, address);
+        if (resp_size == 0)
+        {
+            continue;
+        }
+        net::ip_addr_gen destination;
+        std::uint16_t dport = 0;
+
+        if (!net::convert_from_native(address, destination, dport))
         {
             continue;
         }
 
-        const auto sent_size = ::sendto(_sockfd, buffer.data(), resp_size, 0,
-                                        reinterpret_cast<const sockaddr*>(&src_address), src_address_len);
-
-        if (sent_size < 0)
+        if (!_fd.sendto(std::span<const char>{ buffer.data(), resp_size }, destination, dport))
         {
-            NSTL_WARNING("UDP send failed");
+            NSTL_WARNING_THROTTLED(std::chrono::seconds{ 10 }, "UDP send failed");
         }
-
-        std::memset(&src_address, 0, sizeof(sockaddr_storage));
     }
 }
 
-server::server(std::uint16_t port_)
+server::server(std::uint16_t port_, net::IpClass family_)
 {
-    _ip4.emplace(net::IpClass::Ipv4, port_);
-    _ip6.emplace(net::IpClass::Ipv6, port_);
+    switch (family_)
+    {
+    case net::IpClass::Ipv4:
+        _ip4.emplace(net::IpClass::Ipv4, port_);
+        break;
+    case net::IpClass::Ipv6:
+        _ip6.emplace(net::IpClass::Ipv6, port_);
+        break;
+    case net::IpClass::IpvAll:
+        _ip4.emplace(net::IpClass::Ipv4, port_);
+        _ip6.emplace(net::IpClass::Ipv6, port_);
+        break;
+    default:
+        NSTL2_THROW_EXCEPTION("Unknown IP class");
+    }
 }
 } // namespace nstl::realip

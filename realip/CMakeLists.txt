@@ -6,15 +6,18 @@ INCLUDE_DIRECTORIES(
 
 SET(realiplibHdrs
     client.hpp
-    fwd.hpp
+    id_store.hpp
+    msg_tools.hpp
     server.hpp
-    socket_tools.hpp
+    socket.hpp
 )
 
 SET(realiplibSrcs
     client.cpp
+    id_store.cpp
+    msg_tools.cpp
     server.cpp
-    socket_tools.cpp
+    socket.cpp
 )
 
 add_library(realiplib ${realiplibSrcs} ${realiplibHdrs})

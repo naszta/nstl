@@ -1,5 +1,4 @@
 #include "client.hpp"
-#include "socket_tools.hpp"
 
 #include <nstl/logging.hpp>
 #include <nstl/dns_tools.hpp>
@@ -7,9 +6,7 @@
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
-#include <io.h>
 #else
-#include <sys/socket.h>
 #include <arpa/inet.h>
 #endif
 
@@ -25,18 +22,31 @@ struct ip_collector
 {
     std::vector<net::ipv4_addr>& ipv4;
     std::vector<net::ipv6_addr>& ipv6;
+    net::IpClass family;
 
-    void operator()(const net::ipv4_addr& ip_) const { ipv4.push_back(ip_); }
-    void operator()(const net::ipv6_addr& ip_) const { ipv6.push_back(ip_); }
+    void operator()(const net::ipv4_addr& ip_) const
+    {
+        if (family == net::IpClass::Ipv4 || family == net::IpClass::IpvAll)
+        {
+            ipv4.push_back(ip_);
+        }
+    }
+    void operator()(const net::ipv6_addr& ip_) const
+    {
+        if (family == net::IpClass::Ipv6 || family == net::IpClass::IpvAll)
+        {
+            ipv6.push_back(ip_);
+        }
+    }
 };
 
 std::pair<std::vector<net::ipv4_addr>, std::vector<net::ipv6_addr>>
-select_addresses(const std::vector<net::ip_addr_gen>& target_)
+select_addresses(const std::vector<net::ip_addr_gen>& target_, const net::IpClass family_)
 {
     std::vector<net::ipv4_addr> ipv4;
     std::vector<net::ipv6_addr> ipv6;
 
-    const ip_collector collector{ .ipv4 = ipv4, .ipv6 = ipv6 };
+    const ip_collector collector{ .ipv4 = ipv4, .ipv6 = ipv6, .family = family_ };
     for (const auto& item : target_)
     {
         std::visit(collector, item);
@@ -46,13 +56,17 @@ select_addresses(const std::vector<net::ip_addr_gen>& target_)
 
 } // namespace
 
-client_group::client_group(const int family_, std::optional<std::uint16_t> sport_, const result_cb& result_,
-                           std::shared_ptr<std::atomic_int> workers_)
-    : _family{ family_ }, _result{ result_ }, _workers{ std::move(workers_) },
-      _sockfd{ ::socket(family_, SOCK_DGRAM, IPPROTO_UDP) }
+client_group::client_group(net::IpClass family_, const result_cb& result_, is_our_target checker_,
+                           id_checker id_checker_, std::shared_ptr<std::atomic_int> workers_)
+    : _family{ family_ }, _result{ result_ }, _checker{ std::move(checker_) }, _id_checker{ std::move(id_checker_) },
+      _workers{ std::move(workers_) }, _fd{ _family, true }
 {
-    NSTL2_THROW_EXCEPTION_IF(_sockfd == INVALID_SOCKET, "IPv4 socket cannot be opened");
-    _sport = bind_port(_sockfd, sport_, family_);
+    NSTL2_THROW_EXCEPTION_IF(!_checker, "checker is not valid");
+    NSTL2_THROW_EXCEPTION_IF(!_id_checker, "id checker is not valid");
+    NSTL2_THROW_EXCEPTION_IF(!_fd.valid(), "socket cannot be opened");
+    _sport = _fd.bind();
+    _fd.disable_udp_conn_reset();
+
     _running = true;
     _worker = std::thread{ &client_group::recv, this };
 }
@@ -63,73 +77,110 @@ client_group::~client_group()
     {
         _worker.join();
     }
-    closesocket(_sockfd);
-    _sockfd = INVALID_SOCKET;
+}
+
+bool client_group::sendto(std::span<const char> data_, const net::ip_addr_gen& ip_, std::uint16_t port_)
+{
+    return _fd.sendto(data_, ip_, port_);
 }
 
 void client_group::recv()
 {
-    const auto expected_payload = ipv6_payload(_family);
-    const auto exp_size = (_family == AF_INET ? net::ipv4_size : net::ipv6_size) + sizeof(expected_payload);
+    const auto resp_payload = htonl(response_hdr_value);
 
-    std::array<char, 1500> buffer;
-    set_recv_timeout(_sockfd, std::chrono::milliseconds{ 300 });
+    std::vector<char> buffer;
+    buffer.resize(max_udp_size);
+    sockaddr_storage src_address;
 
     if (_workers) [[likely]]
     {
         _workers->fetch_add(1);
     }
+
+    _fd.recv_timeout(std::chrono::milliseconds{ 300 });
+
     while (_running)
     {
-        const int n = ::recvfrom(_sockfd, buffer.data(), static_cast<int>(buffer.size()), 0, nullptr, nullptr);
-        if (n < 0)
+        const auto msg_size = _fd.receive(buffer, src_address);
+        if (msg_size == 0)
         {
-            if (is_recv_timeout())
-            {
-                continue;
-            }
-            NSTL_ERROR("UDP socket receive error");
+            continue;
+        }
+        if (msg_size == net::socket::invalid) [[unlikely]]
+        {
+            _running = false;
             return;
         }
-
-        if (exp_size == static_cast<size_t>(n))
+        net::ip_addr_gen msg_address;
+        std::uint16_t msg_port = 0;
+        if (!net::convert_from_native(src_address, msg_address, msg_port))
         {
-            if (std::memcmp(buffer.data(), &expected_payload, sizeof(expected_payload)) != 0)
+            continue;
+        }
+
+        if (!_checker(msg_address, msg_port))
+        {
+            continue;
+        }
+
+        if (message_size == msg_size)
+        {
+            if (std::memcmp(buffer.data(), &resp_payload, msg_hdr_fixed) != 0)
             {
                 continue;
             }
-            if (_family == AF_INET)
+
+            const auto rand_id = random_part(buffer);
+            if (!_id_checker(rand_id))
+            {
+                continue;
+            }
+
+            switch (buffer[msg_hdr_full_size])
+            {
+            case net::ipv4_size:
             {
                 net::ipv4_addr address;
-                std::memcpy(address.data(), buffer.data() + sizeof(expected_payload), address.size());
+                std::memcpy(address.data(), buffer.data() + msg_hdr_full_size + 1, address.size());
                 _result(address);
+                break;
             }
-            else if (_family == AF_INET6)
+            case net::ipv6_size:
             {
                 net::ipv6_addr address;
-                std::memcpy(address.data(), buffer.data() + sizeof(expected_payload), address.size());
+                std::memcpy(address.data(), buffer.data() + msg_hdr_full_size + 1, address.size());
                 _result(address);
+                break;
+            }
+            default:
+                continue;
             }
         }
     }
 }
 
 client::client(const std::vector<net::ip_addr_gen>& target_, result_cb result_, std::uint16_t dport_,
-               std::optional<std::uint16_t> sport4_, std::optional<std::uint16_t> sport6_)
+               net::IpClass family_)
     : _result{ std::move(result_) }, _dport{ dport_ }, _workers{ std::make_shared<std::atomic_int>(0) }
 {
     NSTL2_THROW_EXCEPTION_IF(!_result, "result callback must be set");
-    std::tie(_target4, _target6) = select_addresses(target_);
+    std::tie(_target4, _target6) = select_addresses(target_, family_);
 
     int expected = 0;
     if (!_target4.empty())
     {
-        _ip4.emplace(AF_INET, sport4_, _result, _workers);
+        _ip4.emplace(
+            net::IpClass::Ipv4, _result,
+            [this](const net::ip_addr_gen& ip_, std::uint16_t port_) { return this->check_address(ip_, port_); },
+            [this](const std::string_view id_) { return this->message_received(id_); }, _workers);
         ++expected;
     }
     if (!_target6.empty())
     {
-        _ip6.emplace(AF_INET6, sport6_, _result, _workers);
+        _ip6.emplace(
+            net::IpClass::Ipv6, _result,
+            [this](const net::ip_addr_gen& ip_, std::uint16_t port_) { return this->check_address(ip_, port_); },
+            [this](const std::string_view id_) { return this->message_received(id_); }, _workers);
         ++expected;
     }
 
@@ -141,73 +192,81 @@ client::client(const std::vector<net::ip_addr_gen>& target_, result_cb result_, 
     }
 }
 
-client::client(const std::string_view target_, result_cb result_, std::uint16_t dport_,
-               std::optional<std::uint16_t> sport4_, std::optional<std::uint16_t> sport6_)
-    : client{ net::ips_name(target_).value_or(std::vector<net::ip_addr_gen>{}), result_, dport_, sport4_, sport6_ }
+client::client(const std::string_view target_, result_cb result_, std::uint16_t dport_, net::IpClass family_)
+    : client{ net::ips_name(target_, family_).value_or(std::vector<net::ip_addr_gen>{}), result_, dport_, family_ }
 {
 }
 
 client::~client() = default;
 
-namespace
-{
-bool ip_visit(SOCKET sockfn, std::uint16_t port_, const net::ipv4_addr& ip_)
-{
-    if (sockfn == INVALID_SOCKET) [[unlikely]]
-    {
-        return false;
-    }
-    const auto payload = ipv6_payload(AF_INET);
-
-    sockaddr_in target;
-    std::memset(&target, 0, sizeof(target));
-    target.sin_family = AF_INET;
-    target.sin_port = htons(port_);
-    std::memcpy(&target.sin_addr, ip_.data(), ip_.size());
-
-    auto res = ::sendto(sockfn, reinterpret_cast<const char*>(&payload), sizeof(payload), 0,
-                        reinterpret_cast<const sockaddr*>(&target), sizeof(target));
-    return 0 < res;
-}
-
-bool ip_visit(SOCKET sockfn, std::uint16_t port_, const net::ipv6_addr& ip_)
-{
-    if (sockfn == INVALID_SOCKET) [[unlikely]]
-    {
-        return false;
-    }
-    const auto payload = ipv6_payload(AF_INET6);
-    sockaddr_in6 target;
-    std::memset(&target, 0, sizeof(target));
-    target.sin6_family = AF_INET6;
-    target.sin6_port = htons(port_);
-    std::memcpy(&target.sin6_addr, ip_.data(), ip_.size());
-
-    auto res = ::sendto(sockfn, reinterpret_cast<const char*>(&payload), sizeof(payload), 0,
-                        reinterpret_cast<const sockaddr*>(&target), sizeof(target));
-    return 0 < res;
-}
-} // namespace
-
 bool client::send()
 {
+    const auto payload = msg_payload(true);
+    const auto rid = random_part(payload);
+    _ids.push(std::string{ rid.data(), rid.size() });
+
     bool retval = true;
-    for (const auto& ip : _target4)
+    size_t one_success = 0;
+    if (_ip4)
     {
-        if (!ip_visit(_ip4 ? _ip4->get() : INVALID_SOCKET, _dport, ip))
+        for (const auto& ip : _target4)
         {
-            retval = false;
+            if (_ip4->sendto(payload, ip, _dport))
+            {
+                ++one_success;
+            }
+            else
+            {
+                retval = false;
+            }
+        }
+    }
+    if (_ip6)
+    {
+        for (const auto& ip : _target6)
+        {
+            if (_ip6->sendto(payload, ip, _dport))
+            {
+                ++one_success;
+            }
+            else
+            {
+                retval = false;
+            }
         }
     }
 
-    for (const auto& ip : _target6)
+    if (one_success == 0)
     {
-        if (!ip_visit(_ip6 ? _ip6->get() : INVALID_SOCKET, _dport, ip))
-        {
-            retval = false;
-        }
+        _ids.erase(rid);
     }
-
     return retval;
 }
+
+bool client::message_received(const std::string_view id_) { return _ids.erase(id_); }
+
+namespace
+{
+struct target_visitor
+{
+    const std::vector<net::ipv4_addr>& target4;
+    const std::vector<net::ipv6_addr>& target6;
+
+    bool operator()(const net::ipv4_addr& ip_) const { return std::ranges::find(target4, ip_) != target4.end(); }
+    bool operator()(const net::ipv6_addr& ip_) const { return std::ranges::find(target6, ip_) != target6.end(); }
+};
+} // namespace
+
+bool client::check_address(const net::ip_addr_gen& ip_, std::uint16_t port_) const
+{
+    if (_dport == port_)
+    {
+        const target_visitor visitor{ .target4 = _target4, .target6 = _target6 };
+        return std::visit(visitor, ip_);
+    }
+    return false;
+}
+
+size_t client::cleanup(const std::chrono::nanoseconds timeout_) { return _ids.erase(timeout_); }
+
 } // namespace nstl::realip

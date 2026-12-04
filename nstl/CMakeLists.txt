@@ -23,6 +23,7 @@ SET(nstllibHdrs
   nstl/global_init.hpp
   nstl/handle_raii.hpp
   nstl/http_client.hpp
+  nstl/ip_class.hpp
   nstl/ip_tools.hpp
   nstl/json_escape.hpp
   nstl/logger.hpp

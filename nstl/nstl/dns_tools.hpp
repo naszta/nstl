@@ -2,10 +2,10 @@
 #define _NSTL_DNS_TOOLS 1
 
 #include <nstl/ip_tools.hpp>
+#include <nstl/ip_class.hpp>
 #include <nstl/memory.hpp>
 
 #include <array>
-#include <iosfwd>
 #include <optional>
 #include <string>
 #include <variant>
@@ -26,13 +26,6 @@ struct dns_config
 
 std::string hostname();
 std::optional<std::string> canonical_name(std::string_view name_);
-
-enum class IpClass
-{
-    Ipv4 = 1,
-    Ipv6 = 2,
-    IpvAll = 3,
-};
 
 std::optional<std::vector<ipv4_addr>> ip_a_name(std::string_view name_, observer_ptr<const dns_config> cfg_ = nullptr);
 std::optional<std::vector<ipv6_addr>> ip_aaaa_name(std::string_view name_,

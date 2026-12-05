@@ -14,5 +14,9 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+
+    - name: Build docker image
+      run: docker build -t nstl-build .
+
     - name: Test docker image
-      run: docker build -t nstl-build . && docker run --rm nstl-build sh -c "cd /src/build && ctest --output-on-failure"
+      run: docker run --rm nstl-build sh -c "cd /src/build && ctest --output-on-failure"

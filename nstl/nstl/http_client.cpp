@@ -35,6 +35,15 @@ size_t writeFunction(const char* ptr, size_t size, size_t nmemb, std::string* da
     return 0;
 }
 
+size_t writeFunctionCb(const char* ptr, size_t size, size_t nmemb, const streaming_fn* data)
+{
+    if (ptr && data) [[likely]]
+    {
+        return (*data)(std::string_view{ ptr, size * nmemb });
+    }
+    return 0;
+}
+
 size_t headerFunction(const char* ptr, size_t size, size_t nmemb, ClientCbs* data)
 {
     if (ptr && data) [[likely]]
@@ -143,20 +152,29 @@ bool is_ssl_supported()
     return version->features & CURL_VERSION_SSL;
 }
 
-void Client::_common(const char* url_, const duration timeout_, const bool verify_)
+void Client::_common(const char* url_, const duration timeout_, const duration conn_timeout_, const bool verify_,
+                     const streaming_fn& fn_, std::string* ptr_)
 {
     NSTL2_THROW_EXCEPTION_IF(!_curl, "curl pointer is nullptr: we should use instance after move");
     NSTL2_THROW_EXCEPTION_IF(!url_, "URL pointer is nullptr!");
     _error[0] = '\0';
-    if (duration::zero() < timeout_)
+    if (duration::zero() < timeout_ && duration::zero() < conn_timeout_)
     {
         NSTL_CURL_CHECK(
-            ::curl_easy_setopt(_curl.get(), CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(timeout_.count())););
-        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_TIMEOUT_MS, static_cast<long>(timeout_.count())););
+            ::curl_easy_setopt(_curl.get(), CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(conn_timeout_.count())));
+        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_TIMEOUT_MS, static_cast<long>(timeout_.count())));
+    }
+    else if (timeout_ == duration::max())
+    {
+        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_CONNECTTIMEOUT_MS, 0L));
+        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_TIMEOUT_MS, 0L));
     }
 
-    NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_LOW_SPEED_TIME, _bw_period));
-    NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_LOW_SPEED_LIMIT, _bw_speed));
+    if (0 < _bw_period && 0 < _bw_speed)
+    {
+        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_LOW_SPEED_TIME, _bw_period));
+        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_LOW_SPEED_LIMIT, _bw_speed));
+    }
 
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_TCP_KEEPALIVE, 1L));
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_TCP_KEEPIDLE, 30L));
@@ -164,8 +182,19 @@ void Client::_common(const char* url_, const duration timeout_, const bool verif
 #if (8 < LIBCURL_VERSION_MAJOR) || ((8 == LIBCURL_VERSION_MAJOR) && (9 <= LIBCURL_VERSION_MINOR))
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_TCP_KEEPCNT, 3L));
 #endif
-    NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_WRITEFUNCTION, writeFunction));
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_HEADERFUNCTION, headerFunction));
+
+    if (fn_)
+    {
+        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_WRITEFUNCTION, writeFunctionCb));
+        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_WRITEDATA, &fn_));
+    }
+    else
+    {
+        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_WRITEFUNCTION, writeFunction));
+        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_WRITEDATA, ptr_));
+    }
+
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_URL, url_));
     if (_headers)
     {
@@ -176,28 +205,42 @@ void Client::_common(const char* url_, const duration timeout_, const bool verif
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_MAXREDIRS, 10L));
 }
 
-std::pair<std::int32_t, std::string> Client::get(const char* url_, const duration timeout_, const bool verify_)
+std::pair<std::int32_t, std::string> Client::get(const char* url_, const duration timeout_,
+                                                 const duration conn_timeout_, const bool verify_,
+                                                 const streaming_fn& fn_)
 {
-    this->_common(url_, timeout_, verify_);
-    NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_HTTPGET, 1L));
     std::string retval;
-    NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_WRITEDATA, &retval));
+    this->_common(url_, timeout_, conn_timeout_, verify_, fn_, &retval);
+    NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_HTTPGET, 1L));
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_HEADERDATA, &_cbs));
     long http_code = 0;
-    NSTL_CURL_CHECK(::curl_easy_perform(_curl.get()));
+    const auto result = ::curl_easy_perform(_curl.get());
+    if (result == CURLE_OPERATION_TIMEDOUT)
+    {
+        return std::make_pair(timeout_response_code, std::move(retval));
+    }
+    else if (result == CURLE_WRITE_ERROR)
+    {
+        return std::make_pair(write_finished, std::move(retval));
+    }
+    NSTL_CURL_CHECK(result);
     NSTL_CURL_CHECK(::curl_easy_getinfo(_curl.get(), CURLINFO_RESPONSE_CODE, &http_code));
     return std::make_pair(static_cast<std::int32_t>(http_code), std::move(retval));
 }
 
-std::pair<std::int32_t, std::string> Client::post(const char* url_, const duration timeout_, const bool verify_)
+std::pair<std::int32_t, std::string> Client::post(const char* url_, const duration timeout_,
+                                                  const duration conn_timeout_, const bool verify_,
+                                                  const streaming_fn& fn_)
 {
-    return this->post(url_, std::string_view{}, timeout_, verify_);
+    return this->post(url_, std::string_view{}, timeout_, conn_timeout_, verify_, fn_);
 }
 
 std::pair<std::int32_t, std::string> Client::post(const char* url_, const std::string_view data_,
-                                                  const duration timeout_, const bool verify_)
+                                                  const duration timeout_, const duration conn_timeout_,
+                                                  const bool verify_, const streaming_fn& fn_)
 {
-    this->_common(url_, timeout_, verify_);
+    std::string retval;
+    this->_common(url_, timeout_, conn_timeout_, verify_, fn_, &retval);
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_POST, 1L));
     if (data_.empty())
     {
@@ -209,12 +252,20 @@ std::pair<std::int32_t, std::string> Client::post(const char* url_, const std::s
         NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_POSTFIELDSIZE, static_cast<long>(data_.size())));
         NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_POSTFIELDS, data_.data()));
     }
-    std::string retval;
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_WRITEDATA, &retval));
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_HEADERDATA, &_cbs));
 
     long http_code = 0;
-    NSTL_CURL_CHECK(::curl_easy_perform(_curl.get()));
+    const auto result = ::curl_easy_perform(_curl.get());
+    if (result == CURLE_OPERATION_TIMEDOUT)
+    {
+        return std::make_pair(timeout_response_code, std::move(retval));
+    }
+    else if (result == CURLE_WRITE_ERROR)
+    {
+        return std::make_pair(write_finished, std::move(retval));
+    }
+    NSTL_CURL_CHECK(result);
     NSTL_CURL_CHECK(::curl_easy_getinfo(_curl.get(), CURLINFO_RESPONSE_CODE, &http_code));
     return std::make_pair(static_cast<std::int32_t>(http_code), std::move(retval));
 }
@@ -230,24 +281,33 @@ bool Client::add_header(const char* header_)
     return true;
 }
 
-std::string Client::url_encode(const std::string_view data_) const
+namespace
 {
-    NSTL2_THROW_EXCEPTION_IF(!_curl, "curl pointer is nullptr: we should use instance after move");
+template <class FuncT> void url_encode_impl(const curl_ptr& curl_, const std::string_view data_, FuncT func_)
+{
+    NSTL2_THROW_EXCEPTION_IF(!curl_, "curl pointer is nullptr: we should use instance after move");
     if (data_.empty())
     {
-        return std::string{};
+        return;
     }
-    const auto encoded = ::curl_easy_escape(_curl.get(), data_.data(), static_cast<int>(data_.size()));
+    const auto encoded = ::curl_easy_escape(curl_.get(), data_.data(), static_cast<int>(data_.size()));
     NSTL2_THROW_EXCEPTION_IF(!encoded, data_ << " failed to be encoded by curl_easy_escape");
-    const auto cleaner = on_scope_exit(
-        [encoded]()
-        {
-            if (encoded)
-            {
-                ::curl_free(encoded);
-            }
-        });
-    return std::string{ encoded };
+    const auto cleaner = on_scope_exit([encoded]() { ::curl_free(encoded); });
+    func_(encoded, std::strlen(encoded));
+}
+} // namespace
+
+std::string Client::url_encode(const std::string_view data_) const
+{
+    std::string retval;
+    url_encode_impl(_curl, data_, [&retval](const char* ptr_, size_t size_) { retval.assign(ptr_, size_); });
+    return retval;
+}
+
+std::ostream& Client::url_encode(std::ostream& os_, std::string_view data_) const
+{
+    url_encode_impl(_curl, data_, [&os_](const char* ptr_, size_t size_) { os_.write(ptr_, size_); });
+    return os_;
 }
 
 std::string Client::url_decode(const std::string_view data_) const

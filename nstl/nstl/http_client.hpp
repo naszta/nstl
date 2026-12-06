@@ -4,7 +4,9 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <iosfwd>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <regex>
 #include <string>
@@ -43,6 +45,8 @@ struct ClientCbs
     HeaderLine line_cb;
 };
 
+using streaming_fn = std::function<size_t(std::string_view data_)>;
+
 class Client
 {
     static constexpr const size_t error_size = 256;
@@ -59,7 +63,10 @@ class Client
 
 public:
     using duration = std::chrono::milliseconds;
-    static constexpr duration default_timeout{ 10000 };
+
+    static constexpr std::int32_t timeout_response_code = std::numeric_limits<std::int32_t>::max();
+    static constexpr std::int32_t write_finished = timeout_response_code - 1;
+    static constexpr duration default_timeout{ std::chrono::seconds{ 10 } };
 
     explicit Client(bool verbose_ = false);
     ~Client();
@@ -69,15 +76,20 @@ public:
     Client& operator=(Client&& other_) noexcept;
 
     std::pair<std::int32_t, std::string> get(const char* url_, duration timeout_ = default_timeout,
-                                             bool verify_ = true);
+                                             duration conn_timeout_ = default_timeout, bool verify_ = true,
+                                             const streaming_fn& fn_ = streaming_fn{});
     std::pair<std::int32_t, std::string> post(const char* url_, duration timeout_ = default_timeout,
-                                              bool verify_ = true);
+                                              duration conn_timeout_ = default_timeout, bool verify_ = true,
+                                              const streaming_fn& fn_ = streaming_fn{});
     std::pair<std::int32_t, std::string> post(const char* url_, const std::string_view data_,
-                                              duration timeout_ = default_timeout, bool verify_ = true);
+                                              duration timeout_ = default_timeout,
+                                              duration conn_timeout_ = default_timeout, bool verify_ = true,
+                                              const streaming_fn& fn_ = streaming_fn{});
 
     bool add_header(const char* header_);
 
     std::string url_encode(std::string_view data_) const;
+    std::ostream& url_encode(std::ostream& os_, std::string_view data_) const;
     std::string url_decode(std::string_view data_) const;
 
     void reset();
@@ -93,7 +105,8 @@ public:
     bool valid() const { return !!_curl; }
 
 private:
-    void _common(const char* url_, duration timeout_, bool verify_);
+    void _common(const char* url_, duration timeout_, duration conn_timeout_, bool verify_, const streaming_fn& fn_,
+                 std::string* ptr_);
 };
 } // namespace nstl::http
 

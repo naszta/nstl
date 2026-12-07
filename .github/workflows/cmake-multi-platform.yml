@@ -53,6 +53,9 @@ jobs:
           - c_compiler: cl
             std_chrono: ON
 
+    env:
+      NSTL_ENVIRONMENT: Github ${{ matrix.os }} ${{ matrix.cpp_compiler }} ${{ matrix.build_type }} chrono ${{ matrix.std_chrono }}
+
     steps:
     - name: Install packages (Linux)
       if: runner.os == 'Linux'

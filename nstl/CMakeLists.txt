@@ -32,6 +32,7 @@ SET(nstllibHdrs
   nstl/macros.hpp
   nstl/math.hpp
   nstl/memory.hpp
+  nstl/notifier.hpp
   nstl/parse.hpp
   nstl/ping.hpp
   nstl/range_print.hpp
@@ -63,6 +64,7 @@ SET(nstllibSrcs
   nstl/logger.cpp
   nstl/logging.cpp
   nstl/log_rotate.cpp
+  nstl/notifier.cpp
   nstl/ping.cpp
   nstl/signal_barrier_common.cpp
   nstl/temp_dir.cpp
@@ -86,11 +88,11 @@ else()
 endif()
 
 set(nstllib_private_dependencies
-  TBB::tbb
   CURL::libcurl
 )
 
 set(nstllib_public_dependencies
+  TBB::tbb
   Boost::headers Boost::serialization
 )
 

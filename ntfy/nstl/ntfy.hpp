@@ -53,9 +53,10 @@ public:
     using duration = nstl::http::Client::duration;
     static constexpr duration default_timeout{ nstl::http::Client::default_timeout };
 
-    ntfy();
-    explicit ntfy(std::string token_);
-    ntfy(std::string url_, std::string token_);
+    // get token from environment variable
+    static std::string get_token();
+
+    explicit ntfy(std::optional<std::string> token_ = std::nullopt, std::optional<std::string> url_ = std::nullopt);
     ~ntfy();
 
     ntfy(const ntfy&) = delete;
@@ -65,9 +66,11 @@ public:
                                        observer_ptr<const msg_config> cfg_ = nullptr);
     std::optional<std::string> message(std::string_view topic_, std::string_view title_, std::string_view message_,
                                        observer_ptr<const msg_config> cfg_ = nullptr);
+    std::optional<std::string> message(std::string_view topic_, std::string_view title_, std::string_view message_, std::string_view uuid_,
+                                       observer_ptr<const msg_config> cfg_ = nullptr);
 
     std::string create_payload(std::string_view topic_, std::string_view title_, std::string_view message_,
-                               observer_ptr<const msg_config> cfg_) const;
+                               std::string_view uuid_, observer_ptr<const msg_config> cfg_) const;
 
     bool subscribe(std::string_view topic_, const message_cb& msg_cb_, duration timeout_ = duration::max(),
                    duration conn_timeout_ = default_timeout, bool verify_ = true);

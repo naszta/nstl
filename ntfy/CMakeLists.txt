@@ -1,15 +1,11 @@
-INCLUDE_DIRECTORIES(
-  ${CMAKE_CURRENT_BINARY_DIR}
-  ${CMAKE_CURRENT_SOURCE_DIR}
-  ${nstllib_SOURCE_DIR}
-)
-
 SET(ntfylibHdrs
     nstl/ntfy.hpp
+    nstl/ntfy_log.hpp
 )
 
 SET(ntfylibSrcs
     nstl/ntfy.cpp
+    nstl/ntfy_log.cpp
 )
 
 add_library(ntfylib ${ntfylibSrcs} ${ntfylibHdrs})

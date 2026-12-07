@@ -1,9 +1,3 @@
-INCLUDE_DIRECTORIES(
-  ${CMAKE_CURRENT_BINARY_DIR}
-  ${CMAKE_CURRENT_SOURCE_DIR}
-  ${nstllib_SOURCE_DIR}
-)
-
 add_executable(spf_resolver main.cpp)
 
 target_compile_features(spf_resolver PUBLIC cxx_std_20)

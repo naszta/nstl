@@ -34,7 +34,7 @@ struct msg_config
     std::optional<std::string> icon;
     std::optional<std::string> click;
 
-    bool set_headers(nstl::http::Client& client_) const;
+    bool set_config(nlohmann::json& target_) const;
     void clear();
     void load(const nlohmann::json& json_);
 };
@@ -55,7 +55,7 @@ public:
 
     ntfy();
     explicit ntfy(std::string token_);
-    explicit ntfy(std::string url_, std::string token_);
+    ntfy(std::string url_, std::string token_);
     ~ntfy();
 
     ntfy(const ntfy&) = delete;
@@ -65,6 +65,9 @@ public:
                                        observer_ptr<const msg_config> cfg_ = nullptr);
     std::optional<std::string> message(std::string_view topic_, std::string_view title_, std::string_view message_,
                                        observer_ptr<const msg_config> cfg_ = nullptr);
+
+    std::string create_payload(std::string_view topic_, std::string_view title_, std::string_view message_,
+                               observer_ptr<const msg_config> cfg_) const;
 
     bool subscribe(std::string_view topic_, const message_cb& msg_cb_, duration timeout_ = duration::max(),
                    duration conn_timeout_ = default_timeout, bool verify_ = true);

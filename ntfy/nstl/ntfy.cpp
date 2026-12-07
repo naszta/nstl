@@ -1,7 +1,9 @@
 #include "ntfy.hpp"
 
 #include <nstl/exception.hpp>
+#include <nstl/range_print.hpp>
 #include <nstl/string.hpp>
+#include <nstl/scope_exit.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -32,54 +34,39 @@ std::string get_token()
     {                                 \
         if (!expression) [[unlikely]] \
         {                             \
-            return false;             \
+            return true;              \
         }                             \
     } while (false)
 
-namespace
-{
-bool add_link(const std::optional<std::string>& url_, const std::string_view name_, nstl::http::Client& client_)
-{
-    if (!url_ || url_->empty())
-    {
-        return true;
-    }
-    NSTL2_THROW_EXCEPTION_IF(!url::is_valid_url(url_.value()), url_.value() << " is not valid URL");
-    const auto linkstr = std::format("{}: {}", name_, url_.value());
-    CHECK_RETURN(client_.add_header(linkstr.c_str()));
-    return true;
-}
-} // namespace
 
-bool msg_config::set_headers(nstl::http::Client& client_) const
+bool msg_config::set_config(nlohmann::json& target_) const
 {
-    if (prio)
+    const auto locprio = prio.value_or(priority::Default);
+    if (locprio != priority::Default)
     {
-        const auto priostr = std::format("Priority: {}", static_cast<std::underlying_type_t<priority>>(prio.value()));
-        CHECK_RETURN(client_.add_header(priostr.c_str()));
+        target_["priority"] = static_cast<std::uint32_t>(locprio);
     }
     if (markdown.value_or(false))
     {
-        CHECK_RETURN(client_.add_header("Markdown: yes"));
+        target_["markdown"] = true;
     }
     if (tags.has_value() && !tags->empty())
     {
-        std::ostringstream oss;
-        oss << "Tags: ";
-        auto citr = tags->cbegin();
-        client_.url_encode(oss, *citr);
-        while (++citr != tags->cend())
+        auto loctags = nlohmann::json::array();
+        for (const auto& tag : tags.value())
         {
-            oss << ',';
-            client_.url_encode(oss, *citr);
+            loctags.push_back(tag);
         }
-        const auto strtags = oss.str();
-        CHECK_RETURN(client_.add_header(strtags.c_str()));
+        target_["tags"] = std::move(loctags);
     }
-
-    CHECK_RETURN(add_link(icon, "Icon", client_));
-    CHECK_RETURN(add_link(click, "Click", client_));
-
+    if (icon.has_value())
+    {
+        target_["icon"] = icon.value();
+    }
+    if (click.has_value())
+    {
+        target_["click"] = click.value();
+    }
     return true;
 }
 
@@ -111,31 +98,43 @@ std::optional<std::string> ntfy::message(const std::string_view topic_, const st
     return this->message(topic_, std::string_view{}, message_, cfg_);
 }
 
-std::optional<std::string> ntfy::message(const std::string_view topic_, const std::string_view title_,
-                                         const std::string_view message_, const observer_ptr<const msg_config> cfg_)
+std::string ntfy::create_payload(const std::string_view topic_, const std::string_view title_,
+                                 const std::string_view message_, const observer_ptr<const msg_config> cfg_) const
 {
     NSTL2_THROW_EXCEPTION_IF(topic_.empty(), "Topic must not be empty");
-    _client.reset();
-    _client.reset_hdrs();
+
+    auto target = nlohmann::json::object();
+    target["topic"] = std::string{ topic_.data(), topic_.size() };
 
     if (cfg_)
     {
-        NSTL2_THROW_EXCEPTION_IF(!cfg_->set_headers(_client), "header cannot be set");
+        NSTL2_THROW_EXCEPTION_IF(!cfg_->set_config(target), "config cannot be set");
     }
+
+    if (!title_.empty())
+    {
+        target["title"] = std::string{ title_.data(), title_.size() };
+    }
+    target["message"] = std::string{ message_.data(), message_.size() };
+
+    return target.dump();
+}
+
+std::optional<std::string> ntfy::message(const std::string_view topic_, const std::string_view title_,
+                                         const std::string_view message_, const observer_ptr<const msg_config> cfg_)
+{
+    _client.reset();
+    _client.reset_hdrs();
+
+    const auto jsstr = this->create_payload(topic_, title_, message_, cfg_);
 
     if (!_token.empty())
     {
         const auto authstr = std::format("Authorization: Bearer {}", _token);
         NSTL2_THROW_EXCEPTION_IF(!_client.add_header(authstr.c_str()), "header cannot be set");
     }
-    if (!title_.empty())
-    {
-        const auto titlestr = std::format("Title: {}", title_);
-        NSTL2_THROW_EXCEPTION_IF(!_client.add_header(titlestr.c_str()), "header cannot be set");
-    }
-    const auto realurl = std::format("{}/{}", _url, topic_);
 
-    const auto [res, text] = _client.post(realurl.c_str(), message_);
+    const auto [res, text] = _client.post(_url.c_str(), jsstr);
 
     std::optional<std::string> result;
     if (http::is_http_success(res))
@@ -210,6 +209,7 @@ bool ntfy::subscribe(const std::string_view topic_, const message_cb& msg_cb_, c
     const auto realurl = std::format("{}/{}/json", _url, topic_);
 
     msg_config config;
+    const auto cleanup = on_scope_exit([this]() { _ready = false; });
 
     const auto [res, _] = _client.get(realurl.c_str(), timeout_, conn_timeout_, verify_,
                                       [&](const std::string_view msg_) -> size_t
@@ -238,7 +238,6 @@ bool ntfy::subscribe(const std::string_view topic_, const message_cb& msg_cb_, c
                                           return msg_.size();
                                       });
 
-    _ready = false;
     return http::is_http_success(res) || res == http::Client::timeout_response_code;
 }
 } // namespace nstl::ntfy

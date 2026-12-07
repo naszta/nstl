@@ -1,9 +1,3 @@
-INCLUDE_DIRECTORIES(
-  ${CMAKE_CURRENT_BINARY_DIR}
-  ${CMAKE_CURRENT_SOURCE_DIR}
-  ${nstllib_SOURCE_DIR}
-)
-
 SET(ddnsHdrs
   config.hpp
   nft.hpp
@@ -42,7 +36,7 @@ if(LINUX)
 endif()
 
 TARGET_LINK_LIBRARIES(nstlddnslib PUBLIC ${nstlddns_dependencies})
-TARGET_LINK_LIBRARIES(nstlddns PRIVATE nstlddnslib)
+TARGET_LINK_LIBRARIES(nstlddns PRIVATE nstlddnslib ntfylib)
 
 ADD_SUBDIRECTORY(test)
 

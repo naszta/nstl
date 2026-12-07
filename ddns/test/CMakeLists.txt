@@ -1,9 +1,3 @@
-INCLUDE_DIRECTORIES(
-  ${CMAKE_CURRENT_BINARY_DIR}
-  ${CMAKE_CURRENT_SOURCE_DIR}
-  ${nstllib_SOURCE_DIR}
-)
-
 SET(nstlddnstestSrcs
   ${CMAKE_SOURCE_DIR}/tests/main.cpp
   config_tests.cpp

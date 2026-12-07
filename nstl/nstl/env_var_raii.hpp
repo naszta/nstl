@@ -21,7 +21,7 @@ public:
     env_var_raii& operator=(const env_var_raii&) = delete;
 };
 
-std::string_view get_env_var(const char* name_);
+std::string_view get_env_var(const char* name_, std::string_view default_ = std::string_view{});
 } // namespace nstl
 
 #endif

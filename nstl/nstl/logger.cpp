@@ -1,6 +1,7 @@
 #include "logger.hpp"
 #include "exception.hpp"
 #include "memory.hpp"
+#include "notifier.hpp"
 
 #include <oneapi/tbb/concurrent_queue.h>
 
@@ -14,6 +15,7 @@ LoggerAPI::~LoggerAPI() = default;
 
 class OstreamLog : public LoggerAPI
 {
+    const std::shared_ptr<notifier> _notifier;
     observer_ptr<std::ostream> _tgt;
     tbb::concurrent_bounded_queue<std::optional<std::string>> _queue;
     std::atomic_bool _running{ false };
@@ -38,7 +40,10 @@ class OstreamLog : public LoggerAPI
     }
 
 protected:
-    explicit OstreamLog(const level::values level_) : LoggerAPI{ level_ } {}
+    OstreamLog(const level::values level_, std::shared_ptr<notifier> notifier_)
+        : LoggerAPI{ level_ }, _notifier{ std::move(notifier_) }
+    {
+    }
     void start(std::ostream& tgt_)
     {
         if (!_running.exchange(true))
@@ -49,7 +54,11 @@ protected:
     }
 
 public:
-    OstreamLog(std::ostream& tgt_, const level::values level_) : OstreamLog{ level_ } { this->start(tgt_); }
+    OstreamLog(std::ostream& tgt_, const level::values level_, std::shared_ptr<notifier> notifier_)
+        : OstreamLog{ level_, std::move(notifier_) }
+    {
+        this->start(tgt_);
+    }
     ~OstreamLog() { this->stop(); }
 
     void push(const level::values level_, std::string&& line_) override
@@ -57,6 +66,11 @@ public:
         if (_throttle_size.load(std::memory_order::relaxed) < _queue.size()) [[unlikely]]
         {
             return;
+        }
+
+        if (_notifier)
+        {
+            _notifier->event(level_, line_);
         }
 
         _queue.emplace(std::move(line_));
@@ -88,7 +102,9 @@ public:
 class CoutLog final : public OstreamLog
 {
 public:
-    explicit CoutLog(const level::values level_) : OstreamLog{ std::cout, level_ } {}
+    CoutLog(const level::values level_, std::shared_ptr<notifier> notifier_)
+        : OstreamLog{ std::cout, level_, std::move(notifier_) }
+    {}
     bool is_cout_logger() const final { return true; }
 };
 
@@ -97,7 +113,8 @@ class FileLog final : public OstreamLog
     std::ofstream _ofs;
 
 public:
-    FileLog(const std::filesystem::path& tgt_, const level::values level_) : OstreamLog{ level_ }
+    FileLog(const std::filesystem::path& tgt_, const level::values level_, std::shared_ptr<notifier> notifier_)
+        : OstreamLog{ level_, std::move(notifier_) }
     {
         _ofs.open(tgt_, std::ios_base::app | std::ios_base::out | std::ios_base::binary);
         NSTL2_THROW_EXCEPTION_IF(!_ofs.is_open() || !_ofs.good(), tgt_ << " open for write failed");
@@ -191,14 +208,20 @@ Logger::Logger(std::shared_ptr<LoggerAPI> log) : _log{ std::move(log) }
     log_stack::instance().push_back(_log);
 }
 
-Logger::Logger(const level::values level) : Logger{ std::make_shared<CoutLog>(level) } {}
-
-Logger::Logger(const std::filesystem::path& tgt_, const level::values level_)
-    : Logger{ std::make_shared<FileLog>(tgt_, level_) }
+Logger::Logger(const level::values level, std::shared_ptr<notifier> notifier_)
+    : Logger{ std::make_shared<CoutLog>(level, std::move(notifier_)) }
 {
 }
 
-Logger::Logger(std::ostream& os_, const level::values level) : Logger{ std::make_shared<OstreamLog>(os_, level) } {}
+Logger::Logger(const std::filesystem::path& tgt_, const level::values level_, std::shared_ptr<notifier> notifier_)
+    : Logger{ std::make_shared<FileLog>(tgt_, level_, std::move(notifier_)) }
+{
+}
+
+Logger::Logger(std::ostream& os_, const level::values level, std::shared_ptr<notifier> notifier_)
+    : Logger{ std::make_shared<OstreamLog>(os_, level, std::move(notifier_)) }
+{
+}
 
 Logger::~Logger() { this->reset(); }
 

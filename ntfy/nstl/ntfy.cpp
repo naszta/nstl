@@ -17,9 +17,7 @@
 
 namespace nstl::ntfy
 {
-namespace
-{
-std::string get_token()
+std::string ntfy::get_token()
 {
     if (const char* tokptr = std::getenv(NTFY_TOKEN); tokptr && tokptr[0] != '\0')
     {
@@ -27,7 +25,6 @@ std::string get_token()
     }
     return std::string{};
 }
-} // namespace
 
 #define CHECK_RETURN(expression)      \
     do                                \
@@ -81,11 +78,9 @@ void msg_config::clear()
 
 void msg_config::load(const nlohmann::json& /*json_*/) { this->clear(); }
 
-ntfy::ntfy() : ntfy{ STD_NTFY_SERVER, get_token() } {}
-
-ntfy::ntfy(std::string token_) : ntfy{ STD_NTFY_SERVER, std::move(token_) } {}
-
-ntfy::ntfy(std::string url_, std::string token_) : _url{ std::move(url_) }, _token{ std::move(token_) }
+ntfy::ntfy(std::optional<std::string> token_, std::optional<std::string> url_)
+    : _url{ std::move(url_).value_or(std::string{ STD_NTFY_SERVER }) }
+    , _token{ std::move(token_).value_or(get_token()) }
 {
     _client.minimumBandwidth(std::chrono::seconds::zero(), 0);
 }
@@ -95,11 +90,12 @@ ntfy::~ntfy() = default;
 std::optional<std::string> ntfy::message(const std::string_view topic_, const std::string_view message_,
                                          const observer_ptr<const msg_config> cfg_)
 {
-    return this->message(topic_, std::string_view{}, message_, cfg_);
+    return this->message(topic_, std::string_view{}, message_, std::string_view{}, cfg_);
 }
 
 std::string ntfy::create_payload(const std::string_view topic_, const std::string_view title_,
-                                 const std::string_view message_, const observer_ptr<const msg_config> cfg_) const
+                                 const std::string_view message_, const std::string_view uuid_,
+                                 const observer_ptr<const msg_config> cfg_) const
 {
     NSTL2_THROW_EXCEPTION_IF(topic_.empty(), "Topic must not be empty");
 
@@ -115,18 +111,32 @@ std::string ntfy::create_payload(const std::string_view topic_, const std::strin
     {
         target["title"] = std::string{ title_.data(), title_.size() };
     }
-    target["message"] = std::string{ message_.data(), message_.size() };
+    if (!message_.empty())
+    {
+        target["message"] = std::string{ message_.data(), message_.size() };
+    }
+    if (!uuid_.empty())
+    {
+        target["sequence_id"] = std::string{ uuid_.data(), uuid_.size() };
+    }
 
     return target.dump();
 }
 
 std::optional<std::string> ntfy::message(const std::string_view topic_, const std::string_view title_,
-                                         const std::string_view message_, const observer_ptr<const msg_config> cfg_)
+    const std::string_view message_, const observer_ptr<const msg_config> cfg_)
+{
+    return this->message(topic_, title_, message_, std::string_view{}, cfg_);
+}
+
+std::optional<std::string> ntfy::message(const std::string_view topic_, const std::string_view title_,
+                                         const std::string_view message_, const std::string_view uuid_,
+                                         const observer_ptr<const msg_config> cfg_)
 {
     _client.reset();
     _client.reset_hdrs();
 
-    const auto jsstr = this->create_payload(topic_, title_, message_, cfg_);
+    const auto jsstr = this->create_payload(topic_, title_, message_, uuid_, cfg_);
 
     if (!_token.empty())
     {
@@ -157,6 +167,11 @@ bool process_message(const nlohmann::json& json_, const msg_config& config_, con
     std::string_view id, topic, message, title;
 
     if (const auto iditr = json_.find("id"); iditr != json_.end())
+    {
+        CHECK_RETURN(iditr->is_string());
+        id = iditr->get_ref<const nlohmann::json::string_t&>();
+    }
+    if (const auto iditr = json_.find("sequence_id"); iditr != json_.end())
     {
         CHECK_RETURN(iditr->is_string());
         id = iditr->get_ref<const nlohmann::json::string_t&>();

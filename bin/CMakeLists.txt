@@ -1,9 +1,3 @@
-INCLUDE_DIRECTORIES(
-  ${CMAKE_CURRENT_BINARY_DIR}
-  ${CMAKE_CURRENT_SOURCE_DIR}
-  ${nstllib_SOURCE_DIR}
-)
-
 if (APPLE)
   add_executable(multi_runner main_macos.cpp)
 elseif (WIN32)

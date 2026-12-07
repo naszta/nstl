@@ -3,6 +3,11 @@
 
 #include <nstl/logging.hpp>
 
+namespace nstl
+{
+class notifier;
+}
+
 namespace nstl::log
 {
 class LoggerImpl;
@@ -32,9 +37,11 @@ class Logger
     std::shared_ptr<LoggerAPI> _log;
 
 public:
-    explicit Logger(level::values level = level::Info);
-    explicit Logger(const std::filesystem::path& tgt_, level::values level = level::Info);
-    explicit Logger(std::ostream& os_, level::values level = level::Info);
+    explicit Logger(level::values level = level::Info, std::shared_ptr<notifier> notifier_ = nullptr);
+    explicit Logger(const std::filesystem::path& tgt_, level::values level = level::Info,
+                    std::shared_ptr<notifier> notifier_ = nullptr);
+    explicit Logger(std::ostream& os_, level::values level = level::Info,
+                    std::shared_ptr<notifier> notifier_ = nullptr);
     explicit Logger(std::shared_ptr<LoggerAPI> log_);
     ~Logger();
     Logger(const Logger&) = delete;

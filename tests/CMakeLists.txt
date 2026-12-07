@@ -1,9 +1,3 @@
-INCLUDE_DIRECTORIES(
-  ${CMAKE_CURRENT_BINARY_DIR}
-  ${CMAKE_CURRENT_SOURCE_DIR}
-  ${nstllib_SOURCE_DIR}
-)
-
 SET(nstltestSrcs
   main.cpp
   ntfy_tests.cpp
@@ -50,4 +44,11 @@ TARGET_LINK_LIBRARIES(nstltest realiplib ntfylib GTest::gtest Boost::headers Boo
 include(GoogleTest)
 gtest_discover_tests(nstltest)
 
+SET(NSTL_ENVIRONMENT_LOCAL "Local unittest")
+if(DEFINED ENV{NSTL_ENVIRONMENT})
+  set(NSTL_ENVIRONMENT_LOCAL "$ENV{NSTL_ENVIRONMENT}")
+endif()
+SET(NSTL_ENVIRONMENT "${NSTL_ENVIRONMENT_LOCAL}" CACHE STRING "NSTL environment")
+
 add_test(NAME nstltest COMMAND nstltest)
+set_tests_properties(nstltest PROPERTIES ENVIRONMENT "NSTL_ENVIRONMENT=${NSTL_ENVIRONMENT}")

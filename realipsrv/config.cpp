@@ -54,6 +54,13 @@ config parse_from(const nlohmann::json& src_)
         }
     }
 
+    if (const auto litr = src_.find("log_period"); litr != src_.end())
+    {
+        NSTL2_THROW_EXCEPTION_IF(!litr->is_number_integer(), "log_period expected to be unsigned integer");
+        retval.log_period = std::chrono::milliseconds{ litr->get<nlohmann::json::number_integer_t>() };
+        NSTL2_THROW_EXCEPTION_IF(retval.log_period <= std::chrono::milliseconds::zero(), "Log period must be positive duration");
+    }
+
     return retval;
 }
 

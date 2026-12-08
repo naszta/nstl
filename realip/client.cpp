@@ -159,7 +159,7 @@ void client_group::recv()
     }
 }
 
-client::client(const std::vector<net::ip_addr_gen>& target_, result_cb result_, std::uint16_t dport_,
+client::client(const std::vector<net::ip_addr_gen>& target_, std::uint16_t dport_, result_cb result_,
                net::IpClass family_)
     : _result{ std::move(result_) }, _dport{ dport_ }, _workers{ std::make_shared<std::atomic_int>(0) }
 {
@@ -192,8 +192,8 @@ client::client(const std::vector<net::ip_addr_gen>& target_, result_cb result_, 
     }
 }
 
-client::client(const std::string_view target_, result_cb result_, std::uint16_t dport_, net::IpClass family_)
-    : client{ net::ips_name(target_, family_).value_or(std::vector<net::ip_addr_gen>{}), result_, dport_, family_ }
+client::client(const std::string_view target_, std::uint16_t dport_, result_cb result_, net::IpClass family_)
+    : client{ net::ips_name(target_, family_).value_or(std::vector<net::ip_addr_gen>{}), dport_, result_, family_ }
 {
 }
 

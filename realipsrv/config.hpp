@@ -5,6 +5,7 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+#include <chrono>
 #include <filesystem>
 #include <string_view>
 #include <cstdint>
@@ -15,6 +16,7 @@ struct config
 {
     std::uint16_t port{ 0 };
     nstl::net::IpClass listen{ nstl::net::IpClass::Ipv4 };
+    std::chrono::milliseconds log_period{ std::chrono::hours{1} };
 };
 
 config parse_from(const nlohmann::json& src_);

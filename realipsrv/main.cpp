@@ -22,7 +22,7 @@ int main(int argc_, char** argv_)
     bool verbose = false;
     bool show_help = false;
     bool show_version = false;
-    bool json_log = true;
+    bool json_log = false;
     std::string config_file;
     std::string log_file;
 
@@ -31,8 +31,8 @@ int main(int argc_, char** argv_)
                        "config file path")("logfile,l", po::value(&log_file), "log file (if not set: stdout)")(
         "verbose,v", po::bool_switch(&verbose)->implicit_value(true),
         "Verbose logs")("help,h", po::bool_switch(&show_help)->implicit_value(true),
-                        "Show help")("version", po::bool_switch(&show_version)->implicit_value(true),
-                                     "Show version")("json,j", po::value(&json_log), "json logging");
+                        "Show help")("version", po::bool_switch(&show_version)->implicit_value(true), "Show version")(
+        "json,j", po::bool_switch(&json_log)->implicit_value(true), "json logging");
     po::variables_map vm;
     try
     {
@@ -62,14 +62,13 @@ int main(int argc_, char** argv_)
     const auto level = verbose ? nstl::log::level::Debug : nstl::log::level::Info;
     nstl::log_rotate(log_file);
     const auto logger = log_file.empty() ? nstl::log::Logger{ level } : nstl::log::Logger{ log_file, level };
-    const auto log_period = std::chrono::seconds{ 10 };
 
     NSTL_INFO("Binary version: " << nstl::version());
 
     nstl::realip::server srv{ config.port, config.listen };
     const auto stats = srv.get_stats();
     nstl::SignalBarrier barrier;
-    for (auto value = barrier.wait_for(log_period); !value; value = barrier.wait_for(log_period))
+    for (auto value = barrier.wait_for(config.log_period); !value; value = barrier.wait_for(config.log_period))
     {
         NSTL_INFO("stats " << *stats << " messages processed");
     }

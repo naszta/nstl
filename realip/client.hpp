@@ -57,9 +57,9 @@ class client
     std::optional<client_group> _ip6;
 
 public:
-    client(std::string_view target_, result_cb result_, std::uint16_t dport_,
+    client(std::string_view target_, std::uint16_t dport_, result_cb result_,
            net::IpClass family_ = net::IpClass::IpvAll);
-    client(const std::vector<net::ip_addr_gen>& target_, result_cb result_, std::uint16_t dport_,
+    client(const std::vector<net::ip_addr_gen>& target_, std::uint16_t dport_, result_cb result_,
            net::IpClass family_ = net::IpClass::IpvAll);
     ~client();
     client(const client&) = delete;

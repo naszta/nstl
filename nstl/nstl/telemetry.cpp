@@ -17,6 +17,7 @@
 #endif
 
 #include <algorithm>
+#include <tuple>
 
 #include <cstdint>
 #include <cstring>
@@ -28,17 +29,21 @@ namespace
 constexpr std::uint16_t dport = 4096;
 constexpr std::string_view target_fqdn{ "telemetry.naszta.london" };
 
+using tuple_sockaddr = std::tuple<sockaddr_in6, sockaddr_in>;
+
 template <size_t ip_size>
 int send_udp_packet_t(const net::ip_addr_base<ip_size>& ip_, const std::uint16_t port_,
                       const std::span<const char> data_)
 {
     static_assert(ip_size == net::ipv4_size || ip_size == net::ipv6_size, "IP address either 4 or 16 bytes long");
-    constexpr bool is_ipv4 = ip_size == net::ipv4_size;
+    constexpr int is_ipv4 = ip_size == net::ipv4_size ? 1 : 0;
+    using addr_type = decltype(std::get<is_ipv4>(tuple_sockaddr{}));
+
     constexpr auto family = is_ipv4 ? AF_INET : AF_INET6;
 #ifdef _WIN32
-    constexpr int addr_size = is_ipv4 ? sizeof(sockaddr_in) : sizeof(sockaddr_in6);
+    constexpr int addr_size = sizeof(addr_type);
 #else
-    constexpr socklen_t addr_size = is_ipv4 ? sizeof(sockaddr_in) : sizeof(sockaddr_in6);
+    constexpr socklen_t addr_size = sizeof(addr_type);
 #endif
 
     if (data_.empty())
@@ -61,30 +66,27 @@ int send_udp_packet_t(const net::ip_addr_base<ip_size>& ip_, const std::uint16_t
 #endif
         });
 
-    sockaddr_storage src_addr;
-    std::memset(&src_addr, 0, sizeof(sockaddr_storage));
-    src_addr.ss_family = family;
+    addr_type src_addr{}, dest_addr{};
+    std::memset(&src_addr, 0, addr_size);
+    std::memset(&dest_addr, 0, addr_size);
+    if constexpr (is_ipv4 == 1)
+    {
+        src_addr.sin_family = family;
+        dest_addr.sin_family = family;
+        dest_addr.sin_port = htons(port_);
+        std::memcpy(&dest_addr.sin_addr, ip_.data(), ip_.size());
+    }
+    else
+    {
+        src_addr.sin6_family = family;
+        dest_addr.sin6_family = family;
+        dest_addr.sin6_port = htons(port_);
+        std::memcpy(&dest_addr.sin6_addr, ip_.data(), ip_.size());
+    }
 
     if (::bind(fd, reinterpret_cast<sockaddr*>(&src_addr), addr_size) != 0)
     {
         return __LINE__;
-    }
-
-    sockaddr_storage dest_addr;
-    std::memset(&dest_addr, 0, sizeof(sockaddr_storage));
-    if constexpr (is_ipv4)
-    {
-        const auto ptr = reinterpret_cast<sockaddr_in*>(&dest_addr);
-        ptr->sin_family = AF_INET;
-        ptr->sin_port = htons(port_);
-        std::memcpy(&ptr->sin_addr, ip_.data(), ip_.size());
-    }
-    else
-    {
-        const auto ptr = reinterpret_cast<sockaddr_in6*>(&dest_addr);
-        ptr->sin6_family = AF_INET6;
-        ptr->sin6_port = htons(port_);
-        std::memcpy(&ptr->sin6_addr, ip_.data(), ip_.size());
     }
 
     return ::sendto(fd, data_.data(), static_cast<int>(data_.size()), 0, reinterpret_cast<sockaddr*>(&dest_addr),

@@ -6,6 +6,7 @@
 namespace nstl
 {
 std::string_view version();
-}
+std::string_view long_version();
+} // namespace nstl
 
 #endif

@@ -1,4 +1,5 @@
 #include <nstl/version.hpp>
+#include <nstl/telemetry.hpp>
 
 #include <gtest/gtest.h>
 
@@ -17,4 +18,10 @@ TEST(VersionTest, ContentCheck)
     ASSERT_EQ(results.size(), 4U);
     const auto& build_ver = results[3];
     EXPECT_NE(build_ver.compare("0"), 0) << "cmake build generation failed";
+}
+
+TEST(Telemetry, BasicTest)
+{
+    const auto line = nstl::send_telemetry();
+    EXPECT_EQ(line, 0) << "Failed on line " << line;
 }

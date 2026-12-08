@@ -1,11 +1,17 @@
 #include <nstl/version.hpp>
 
 #define nstlroot_VERSION "@nstlroot_MAJOR_VERSION@.@nstlroot_MINOR_VERSION@.@nstlroot_BUILD_VERSION@"
+#define nstlroot_long_VERSION "nstl @nstlroot_MAJOR_VERSION@.@nstlroot_MINOR_VERSION@.@nstlroot_BUILD_VERSION@"
 
 namespace nstl
 {
 std::string_view version()
 {
     return nstlroot_VERSION;
+}
+
+std::string_view long_version()
+{
+    return nstlroot_long_VERSION;
 }
 }

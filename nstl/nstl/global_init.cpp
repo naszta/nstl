@@ -1,6 +1,7 @@
 #include "global_init.hpp"
 #include "exception.hpp"
 #include "backtrace.hpp"
+#include "telemetry.hpp"
 
 #include <atomic>
 
@@ -65,6 +66,8 @@ global_init::global_init(bool signal_init_, const bool curl_init_) : _curl_init{
         NSTL2_THROW_EXCEPTION_IF(::WSAStartup(MAKEWORD(2, 2), &wsaData) != 0, "TCP/IP init failed");
 #endif
     }
+
+    send_telemetry();
 }
 
 global_init::~global_init()

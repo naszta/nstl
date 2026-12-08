@@ -11,7 +11,9 @@ SET(nstllibHdrs
   nstl/backtrace.hpp
   nstl/base64.hpp
   nstl/c_timezone.hpp
+  nstl/csv_common.hpp
   nstl/csv_dict_reader.hpp
+  nstl/csv_escape.hpp
   nstl/compiler.hpp
   nstl/datahash_fwd.hpp
   nstl/datahash.hpp
@@ -51,6 +53,7 @@ SET(nstllibSrcs
   nstl/args_editor.cpp
   nstl/c_timezone.cpp
   nstl/csv_dict_reader.cpp
+  nstl/csv_escape.cpp
   nstl/math.cpp
   nstl/datahash.cpp
   nstl/dead_lock_detect.cpp

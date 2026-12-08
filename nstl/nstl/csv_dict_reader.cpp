@@ -5,7 +5,6 @@
 
 #include <array>
 #include <istream>
-#include <ostream>
 
 using tokenizer_view_type = boost::tokenizer<nstl::csv::csv_separator, std::string_view::const_iterator>;
 using tokenizer_str_type = boost::tokenizer<nstl::csv::csv_separator, std::string::const_iterator>;
@@ -181,50 +180,4 @@ size_t parse_csv_line(const std::string_view line_, const result_func& result_, 
     }
     return retval;
 }
-
-std::ostream& write_field(std::ostream& os_, const std::string_view data_, const csv_parse_config& config_)
-{
-    const std::array<char, 5> special_chars{ config_.escape, config_.coma, config_.quote, '\n', '\0' };
-
-    if (data_.find_first_of(special_chars.data()) == std::string_view::npos)
-    {
-        return os_.write(data_.data(), data_.size());
-    }
-    os_.put(config_.quote);
-    for (const char ch : data_)
-    {
-        if (ch == config_.escape || ch == config_.quote)
-        {
-            os_.put(config_.escape);
-            os_.put(ch);
-        }
-        else if (ch == '\n')
-        {
-            os_.put(config_.escape);
-            os_.put('n');
-        }
-        else
-        {
-            os_.put(ch);
-        }
-    }
-    return os_.put(config_.quote);
-}
-
-std::ostream& write_row(std::ostream& os_, const std::span<const std::string> row_, const csv_parse_config& config_)
-{
-    auto itr = row_.begin();
-    if (itr == row_.end())
-    {
-        return os_;
-    }
-    write_field(os_, *itr, config_);
-    while (++itr != row_.end())
-    {
-        os_.put(config_.coma);
-        write_field(os_, *itr, config_);
-    }
-    return os_;
-}
-
 } // namespace nstl::csv

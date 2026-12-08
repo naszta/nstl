@@ -1,4 +1,5 @@
 #include <nstl/csv_dict_reader.hpp>
+#include <nstl/csv_escape.hpp>
 #include <nstl/exception.hpp>
 
 #include <gtest/gtest.h>

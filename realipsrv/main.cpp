@@ -1,5 +1,6 @@
 #include "server.hpp"
 #include "config.hpp"
+#include "saver.hpp"
 #include "stats.hpp"
 
 #include <nstl/exception.hpp>
@@ -27,12 +28,12 @@ int main(int argc_, char** argv_)
     std::string log_file;
 
     po::options_description desc("Allowed options");
-    desc.add_options()("config,c", po::value(&config_file)->required(),
-                       "config file path")("logfile,l", po::value(&log_file), "log file (if not set: stdout)")(
-        "verbose,v", po::bool_switch(&verbose)->implicit_value(true),
-        "Verbose logs")("help,h", po::bool_switch(&show_help)->implicit_value(true),
-                        "Show help")("version", po::bool_switch(&show_version)->implicit_value(true), "Show version")(
-        "json,j", po::bool_switch(&json_log)->implicit_value(true), "json logging");
+    desc.add_options()("config,c", po::value(&config_file)->required(), "config file path")
+        ("logfile,l", po::value(&log_file), "log file (if not set: stdout)")
+        ("verbose,v", po::bool_switch(&verbose)->implicit_value(true), "Verbose logs")
+        ("help,h", po::bool_switch(&show_help)->implicit_value(true), "Show help")
+        ("version", po::bool_switch(&show_version)->implicit_value(true), "Show version")
+        ("json,j", po::bool_switch(&json_log)->implicit_value(true), "json logging");
     po::variables_map vm;
     try
     {
@@ -62,10 +63,11 @@ int main(int argc_, char** argv_)
     const auto level = verbose ? nstl::log::level::Debug : nstl::log::level::Info;
     nstl::log_rotate(log_file);
     const auto logger = log_file.empty() ? nstl::log::Logger{ level } : nstl::log::Logger{ log_file, level };
+    auto saver = config.data.empty() ? nullptr : std::make_shared<nstl::realip::saver>(config.data);
 
     NSTL_INFO("Binary version: " << nstl::version());
 
-    nstl::realip::server srv{ config.port, config.listen };
+    nstl::realip::server srv{ config.port, config.listen, std::move(saver) };
     const auto stats = srv.get_stats();
     nstl::SignalBarrier barrier;
     for (auto value = barrier.wait_for(config.log_period); !value; value = barrier.wait_for(config.log_period))

@@ -8,6 +8,7 @@
 #include <chrono>
 #include <filesystem>
 #include <string_view>
+#include <string>
 #include <cstdint>
 
 namespace nstl::realip
@@ -17,6 +18,7 @@ struct config
     std::uint16_t port{ 0 };
     nstl::net::IpClass listen{ nstl::net::IpClass::Ipv4 };
     std::chrono::milliseconds log_period{ std::chrono::hours{1} };
+    std::string data;
 };
 
 config parse_from(const nlohmann::json& src_);

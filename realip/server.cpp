@@ -1,5 +1,6 @@
 #include "server.hpp"
 #include "msg_tools.hpp"
+#include "saver.hpp"
 #include "stats.hpp"
 
 #include <nstl/exception.hpp>
@@ -19,8 +20,9 @@
 namespace nstl::realip
 {
 
-server_group::server_group(nstl::net::IpClass family_, std::uint16_t dport_, std::shared_ptr<stats> stats_)
-    : _dport{ dport_ }, _stats{ std::move(stats_) }, _fd{ family_, net::protocol::udp }
+server_group::server_group(nstl::net::IpClass family_, std::uint16_t dport_, std::shared_ptr<stats> stats_,
+                           std::shared_ptr<saver> saver_)
+    : _dport{ dport_ }, _stats{ std::move(stats_) }, _saver{std::move(saver_)}, _fd{ family_, net::protocol::udp }
 {
     NSTL2_THROW_EXCEPTION_IF(!_stats, "Stats must not be nullptr");
     NSTL2_THROW_EXCEPTION_IF(!_fd.valid(), "IPv4 socket cannot be opened");
@@ -113,6 +115,11 @@ void server_group::recv()
             continue;
         }
 
+        if (_saver)
+        {
+            _saver->push(destination);
+        }
+
         if (_fd.sendto(std::span<const char>{ buffer.data(), resp_size }, destination, dport))
         {
             _stats->done();
@@ -124,19 +131,19 @@ void server_group::recv()
     }
 }
 
-server::server(std::uint16_t port_, net::IpClass family_) : _stats{ std::make_shared<stats>() }
+server::server(std::uint16_t port_, net::IpClass family_, std::shared_ptr<saver> saver_) : _stats{ std::make_shared<stats>() }
 {
     switch (family_)
     {
     case net::IpClass::Ipv4:
-        _ip4.emplace(net::IpClass::Ipv4, port_, _stats);
+        _ip4.emplace(net::IpClass::Ipv4, port_, _stats, std::move(saver_));
         break;
     case net::IpClass::Ipv6:
-        _ip6.emplace(net::IpClass::Ipv6, port_, _stats);
+        _ip6.emplace(net::IpClass::Ipv6, port_, _stats, std::move(saver_));
         break;
     case net::IpClass::IpvAll:
-        _ip4.emplace(net::IpClass::Ipv4, port_, _stats);
-        _ip6.emplace(net::IpClass::Ipv6, port_, _stats);
+        _ip4.emplace(net::IpClass::Ipv4, port_, _stats, saver_);
+        _ip6.emplace(net::IpClass::Ipv6, port_, _stats, std::move(saver_));
         break;
     default:
         NSTL2_THROW_EXCEPTION("Unknown IP class");

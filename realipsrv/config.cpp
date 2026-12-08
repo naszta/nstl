@@ -61,6 +61,12 @@ config parse_from(const nlohmann::json& src_)
         NSTL2_THROW_EXCEPTION_IF(retval.log_period <= std::chrono::milliseconds::zero(), "Log period must be positive duration");
     }
 
+    if (const auto ditr = src_.find("data"); ditr != src_.end())
+    {
+        NSTL2_THROW_EXCEPTION_IF(!ditr->is_string(), "data expected to be string");
+        retval.data = ditr->get<nlohmann::json::string_t>();
+    }
+
     return retval;
 }
 

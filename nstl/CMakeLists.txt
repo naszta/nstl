@@ -44,6 +44,7 @@ SET(nstllibHdrs
   nstl/secure_string.hpp
   nstl/signal_barrier.hpp
   nstl/string.hpp
+  nstl/telemetry.hpp
   nstl/temp_dir.hpp
   nstl/unlock_guard.hpp
   nstl/vector.hpp
@@ -70,6 +71,7 @@ SET(nstllibSrcs
   nstl/notifier.cpp
   nstl/ping.cpp
   nstl/signal_barrier_common.cpp
+  nstl/telemetry.cpp
   nstl/temp_dir.cpp
 )
 

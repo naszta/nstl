@@ -42,7 +42,6 @@ ADD_EXECUTABLE(nstltest ${nstltestSrcs})
 TARGET_LINK_LIBRARIES(nstltest realiplib ntfylib GTest::gtest Boost::headers Boost::uuid Boost::program_options nlohmann_json::nlohmann_json)
 
 include(GoogleTest)
-gtest_discover_tests(nstltest)
 
 SET(NSTL_ENVIRONMENT_LOCAL "Local unittest")
 if(DEFINED ENV{NSTL_ENVIRONMENT})
@@ -50,5 +49,5 @@ if(DEFINED ENV{NSTL_ENVIRONMENT})
 endif()
 SET(NSTL_ENVIRONMENT "${NSTL_ENVIRONMENT_LOCAL}" CACHE STRING "NSTL environment")
 
-add_test(NAME nstltest COMMAND nstltest)
-set_tests_properties(nstltest PROPERTIES ENVIRONMENT "NSTL_ENVIRONMENT=${NSTL_ENVIRONMENT}")
+gtest_discover_tests(nstltest
+  PROPERTIES ENVIRONMENT "NSTL_ENVIRONMENT=${NSTL_ENVIRONMENT}")

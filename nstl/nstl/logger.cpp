@@ -2,6 +2,7 @@
 #include "exception.hpp"
 #include "memory.hpp"
 #include "notifier.hpp"
+#include "scope_exit.hpp"
 
 #include <oneapi/tbb/concurrent_queue.h>
 
@@ -24,18 +25,22 @@ class OstreamLog : public LoggerAPI
 
     void worker()
     {
+        NSTL2_THROW_EXCEPTION_IF(!_tgt, "ostream is nullptr");
+        std::ostream& oss = *_tgt;
+        const auto final_flush = on_scope_exit([&oss]() { oss.flush(); });
         std::optional<std::string> line;
         while (true)
         {
             _queue.pop(line);
-            if (line.has_value()) [[likely]]
+            do
             {
-                (*_tgt) << line.value() << std::endl;
-            }
-            else
-            {
-                return;
-            }
+                if (!line.has_value()) [[unlikely]]
+                {
+                    return;
+                }
+                oss << line.value() << '\n';
+            } while (_queue.try_pop(line));
+            oss.flush();
         }
     }
 

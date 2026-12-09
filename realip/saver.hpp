@@ -9,6 +9,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <thread>
 #include <tuple>
 
@@ -16,11 +17,14 @@ namespace nstl::realip
 {
 class saver
 {
+public:
     using duration = std::chrono::nanoseconds;
     using time_point = std::chrono::sys_time<duration>;
-    using data_type = std::optional<std::tuple<time_point, net::ip_addr_gen, bool>>;
-    using store_type = tbb::concurrent_bounded_queue<data_type>;
+    using data_type = std::tuple<time_point, net::ip_addr_gen, bool>;
+    using data_type_opt = std::optional<data_type>;
+    using store_type = tbb::concurrent_bounded_queue<data_type_opt>;
 
+private:
     std::atomic_bool _up{ false };
     std::thread _runner;
     store_type _queue;

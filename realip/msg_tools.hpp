@@ -1,5 +1,5 @@
-#ifndef _NSTL_REALIP_SOCKET_TOOLS
-#define _NSTL_REALIP_SOCKET_TOOLS 1
+#ifndef _NSTL_REALIP_MSG_TOOLS
+#define _NSTL_REALIP_MSG_TOOLS 1
 
 #include <nstl/ip_tools.hpp>
 

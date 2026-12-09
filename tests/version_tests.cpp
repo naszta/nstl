@@ -20,8 +20,4 @@ TEST(VersionTest, ContentCheck)
     EXPECT_NE(build_ver.compare("0"), 0) << "cmake build generation failed";
 }
 
-TEST(Telemetry, BasicTest)
-{
-    const auto line = nstl::send_telemetry();
-    EXPECT_EQ(line, 0) << "Failed on line " << line;
-}
+TEST(Telemetry, BasicTest) { EXPECT_TRUE(nstl::send_telemetry()); }

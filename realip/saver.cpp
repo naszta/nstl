@@ -18,13 +18,18 @@ void saver::worker(std::ofstream file_)
         _queue.pop(data);
         if (data.has_value()) [[likely]]
         {
-            std::format_to(std::ostream_iterator<char>{ file_ }, "{:%FT%TZ}", data->first);
+            const auto& item = data.value();
+
+            std::format_to(std::ostream_iterator<char>{ file_ }, "{:%FT%TZ}", std::get<time_point>(item));
             file_ << ',';
-            net::to_stream(file_, data->second);
-            file_ << std::endl;
+            net::to_stream(file_, std::get<net::ip_addr_gen>(item));
+            file_ << ',';
+            file_ << (std::get<bool>(item) ? '1' : '0');
+            file_ << '\n';
         }
         else
         {
+            file_.flush();
             return;
         }
     }
@@ -57,36 +62,36 @@ bool saver::stop()
     return false;
 }
 
-bool saver::push(const net::ipv4_addr& addr_)
+bool saver::push(const net::ipv4_addr& addr_, bool success_)
 {
     if (_up.load(std::memory_order::relaxed))[[likely]]
     {
         data_type data;
-        data.emplace(std::chrono::system_clock::now(), addr_);
+        data.emplace(std::chrono::system_clock::now(), addr_, success_);
         _queue.push(std::move(data));
         return true;
     }
     return false;
 }
 
-bool saver::push(const net::ipv6_addr& addr_)
+bool saver::push(const net::ipv6_addr& addr_, bool success_)
 {
     if (_up.load(std::memory_order::relaxed)) [[likely]]
     {
         data_type data;
-        data.emplace(std::chrono::system_clock::now(), addr_);
+        data.emplace(std::chrono::system_clock::now(), addr_, success_);
         _queue.push(std::move(data));
         return true;
     }
     return false;
 }
 
-bool saver::push(const net::ip_addr_gen& addr_)
+bool saver::push(const net::ip_addr_gen& addr_, bool success_)
 {
     if (_up.load(std::memory_order::relaxed)) [[likely]]
     {
         data_type data;
-        data.emplace(std::chrono::system_clock::now(), addr_);
+        data.emplace(std::chrono::system_clock::now(), addr_, success_);
         _queue.push(std::move(data));
         return true;
     }

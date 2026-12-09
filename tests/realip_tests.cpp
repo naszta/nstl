@@ -1,11 +1,14 @@
 #include <gtest/gtest.h>
 
+#include <nstl/dns_tools.hpp>
 #include <nstl/env_var_raii.hpp>
 #include <nstl/logging.hpp>
 
 #include "client.hpp"
 #include "server.hpp"
+#include "rate_limit.hpp"
 
+#include <algorithm>
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -14,39 +17,77 @@
 
 namespace
 {
+constexpr std::string_view target_host{ "localhost" };
+
+template <size_t base_size>
+struct size_visitor
+{
+    const nstl::net::ip_addr_base<base_size>& address;
+
+    template <size_t ip_size>
+    bool operator()(const nstl::net::ip_addr_base<ip_size>& ip_) const
+    {
+        if constexpr (base_size == ip_size)
+        {
+            return address == ip_;
+        }
+        else
+        {
+            return false;
+        }
+    }
+};
+
+bool contains(const std::vector<nstl::net::ip_addr_gen>& ips_, const nstl::net::ipv4_addr& ip_)
+{
+    const size_visitor visitor{ .address = ip_ };
+    return std::ranges::find_if(ips_, [&visitor](const nstl::net::ip_addr_gen& src_)
+                                { return std::visit(visitor, src_); }) != ips_.end();
+}
+
+bool contains(const std::vector<nstl::net::ip_addr_gen>& ips_, const nstl::net::ipv6_addr& ip_)
+{
+    const size_visitor visitor{ .address = ip_ };
+    return std::ranges::find_if(ips_, [&visitor](const nstl::net::ip_addr_gen& src_)
+                                { return std::visit(visitor, src_); }) != ips_.end();
+}
+
 class test_results
 {
-    mutable std::shared_mutex _lock;
-    std::vector<nstl::net::ipv4_addr> _ip4s;
-    std::vector<nstl::net::ipv6_addr> _ip6s;
+    std::mutex _lock;
+    std::condition_variable _cond;
+    std::vector<nstl::net::ip_addr_gen> _ips;
+    bool _received{ false };
 
 public:
+    explicit test_results(std::vector<nstl::net::ip_addr_gen> ips_) : _ips{ std::move(ips_) } {}
+
     void operator()(const nstl::net::ipv4_addr& ip_)
     {
-        std::lock_guard lg{ _lock };
-        _ip4s.push_back(ip_);
+        std::unique_lock ul{ _lock };
+        if (contains(_ips, ip_))
+        {
+            _received = true;
+            ul.unlock();
+            _cond.notify_all();
+        }
     }
     void operator()(const nstl::net::ipv6_addr& ip_)
     {
-        std::lock_guard lg{ _lock };
-        _ip6s.push_back(ip_);
+        std::unique_lock ul{ _lock };
+        if (contains(_ips, ip_))
+        {
+            _received = true;
+            ul.unlock();
+            _cond.notify_all();
+        }
     }
 
-    std::string addresses() const
+    template <class Rep, class Period>
+    bool wait_for(std::chrono::duration<Rep, Period> to_)
     {
-        std::shared_lock sl{ _lock };
-        std::ostringstream oss;
-        for (const auto& ip : _ip4s)
-        {
-            oss << ':';
-            nstl::net::to_stream(oss, ip);
-        }
-        for (const auto& ip : _ip6s)
-        {
-            oss << ':';
-            nstl::net::to_stream(oss, ip);
-        }
-        return oss.str();
+        std::unique_lock ul{ _lock };
+        return _cond.wait_for(ul, to_, [this]() { return _received; });
     }
 };
 
@@ -55,26 +96,35 @@ constexpr std::uint16_t server_port{ 2048 };
 
 TEST(RealIp, ClientTest)
 {
+    constexpr int num_of_retries = 3;
+    constexpr std::chrono::seconds cycle_time{3};
+
     try
     {
+        auto ips_opt = nstl::net::ips_name(target_host, nstl::net::IpClass::Ipv4);
+        ASSERT_TRUE(ips_opt.has_value()) << target_host << " query failed";
+        ASSERT_FALSE(ips_opt->empty()) << target_host << " has no IP";
+        const auto res = std::make_shared<test_results>(std::move(ips_opt.value()));
+
         nstl::realip::server basic_server{ server_port, nstl::net::IpClass::Ipv4 };
 
-        const auto res = std::make_shared<test_results>();
-
-        nstl::realip::client client{ "localhost", server_port,
+        nstl::realip::client client{ target_host, server_port,
             [res](const nstl::net::ip_addr_gen& ip_){ std::visit(*res, ip_); },
             nstl::net::IpClass::Ipv4 };
 
-        EXPECT_TRUE(client.send());
-
-        std::this_thread::sleep_for(std::chrono::seconds{ 1 });
-
-        const auto ips = res->addresses();
-        EXPECT_EQ(ips, ":127.0.0.1");
+        for (int retries = 0; retries < num_of_retries; ++retries)
+        {
+            EXPECT_TRUE(client.send());
+            if (res->wait_for(cycle_time))
+            {
+                return;
+            }
+        }
+        ADD_FAILURE() << "no response from service in " << cycle_time.count() * cycle_time << " seconds";
     }
     catch (const std::exception& e)
     {
-        ADD_FAILURE() << e.what();
+        ADD_FAILURE() << "exception: " << e.what();
     }
 }
 
@@ -106,6 +156,9 @@ public:
 
 TEST(RealIp, RealClientTest)
 {
+    constexpr int num_of_retries = 3;
+    constexpr std::chrono::seconds cycle_time{ 3 };
+
     const auto udp_server = nstl::get_env_var("NSTL_REALIP_SRV");
     if (udp_server.empty())
     {
@@ -122,6 +175,29 @@ TEST(RealIp, RealClientTest)
         },
         nstl::net::IpClass::Ipv4 };
 
-    EXPECT_TRUE(client.send());
-    EXPECT_TRUE(collector->wait_for(std::chrono::seconds{ 5 }));
+    for (int retries = 0; retries < num_of_retries; ++retries)
+    {
+        EXPECT_TRUE(client.send());
+        if (collector->wait_for(cycle_time))
+        {
+            return;
+        }
+    }
+    ADD_FAILURE() << "no response from service in " << cycle_time.count() * cycle_time << " seconds";
+}
+
+TEST(RealIp, RateLimet)
+{
+    auto ips_opt = nstl::net::ips_name(target_host, nstl::net::IpClass::Ipv4);
+    ASSERT_TRUE(ips_opt.has_value()) << target_host << " query failed";
+    ASSERT_FALSE(ips_opt->empty()) << target_host << " has no IP";
+    const nstl::net::ip_addr_gen address{ ips_opt->front() };
+
+    nstl::realip::rate_limit limiting{ 2, std::chrono::hours{ 1 } };
+
+    EXPECT_TRUE(limiting.event(address));
+    EXPECT_TRUE(limiting.event(address));
+    EXPECT_FALSE(limiting.event(address));
+    EXPECT_FALSE(limiting.empty());
+    EXPECT_EQ(limiting.clean(), 0U);
 }

@@ -19,6 +19,8 @@ struct config
     nstl::net::IpClass listen{ nstl::net::IpClass::Ipv4 };
     std::chrono::milliseconds log_period{ std::chrono::hours{1} };
     std::string data;
+    std::int64_t ticks{0};
+    std::chrono::milliseconds tick_period{ std::chrono::milliseconds::zero() };
 };
 
 config parse_from(const nlohmann::json& src_);

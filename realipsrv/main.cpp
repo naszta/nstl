@@ -1,5 +1,6 @@
 #include "server.hpp"
 #include "config.hpp"
+#include "rate_limit.hpp"
 #include "saver.hpp"
 #include "stats.hpp"
 
@@ -67,7 +68,13 @@ int main(int argc_, char** argv_)
 
     NSTL_INFO("Binary version: " << nstl::version());
 
-    nstl::realip::server srv{ config.port, config.listen, std::move(saver) };
+    std::shared_ptr<nstl::realip::rate_limit> limiter;
+    if (0 < config.ticks && std::chrono::milliseconds::zero() < config.tick_period)
+    {
+        limiter = std::make_shared<nstl::realip::rate_limit>(config.ticks, config.tick_period);
+    }
+
+    nstl::realip::server srv{ config.port, config.listen, std::move(saver), std::move(limiter) };
     const auto stats = srv.get_stats();
     nstl::SignalBarrier barrier;
     for (auto value = barrier.wait_for(config.log_period); !value; value = barrier.wait_for(config.log_period))

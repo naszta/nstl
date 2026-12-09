@@ -43,6 +43,7 @@ SET(nstllibHdrs
   nstl/scope_exit.hpp
   nstl/secure_string.hpp
   nstl/signal_barrier.hpp
+  nstl/socket.hpp
   nstl/string.hpp
   nstl/telemetry.hpp
   nstl/temp_dir.hpp
@@ -71,6 +72,7 @@ SET(nstllibSrcs
   nstl/notifier.cpp
   nstl/ping.cpp
   nstl/signal_barrier_common.cpp
+  nstl/socket.cpp
   nstl/telemetry.cpp
   nstl/temp_dir.cpp
 )

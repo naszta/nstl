@@ -1,4 +1,5 @@
 #include "server.hpp"
+#include "config.hpp"
 #include "msg_tools.hpp"
 #include "rate_limit.hpp"
 #include "saver.hpp"
@@ -22,8 +23,8 @@ namespace nstl::realip
 {
 
 server_group::server_group(nstl::net::IpClass family_, std::uint16_t dport_, std::shared_ptr<stats> stats_,
-                           std::shared_ptr<saver> saver_, std::shared_ptr<rate_limit> rate_limt_)
-    : _dport{ dport_ }, _stats{ std::move(stats_) }, _saver{ std::move(saver_) }, _rate_limt{ std::move(rate_limt_) },
+                           std::shared_ptr<saver> saver_, std::shared_ptr<const config> config_)
+    : _dport{ dport_ }, _stats{ std::move(stats_) }, _saver{ std::move(saver_) }, _config{ std::move(config_) },
       _fd{ family_, net::protocol::udp }
 {
     NSTL2_THROW_EXCEPTION_IF(!_stats, "Stats must not be nullptr");
@@ -73,12 +74,26 @@ size_t create_response(std::span<char> target_, const net::ip_addr_gen& address)
 void server_group::recv()
 {
     const auto expected_payload = msg_payload(false);
+    auto next_clean = rate_limit::mono_clock::now();
+
+    std::optional<rate_limit> limiter;
+    if (_config && 0 < _config->ticks && std::chrono::milliseconds::zero() < _config->tick_period)
+    {
+        limiter.emplace(_config->ticks, _config->tick_period);
+        next_clean += _config->tick_period;
+    }
 
     std::vector<char> buffer;
     buffer.resize(max_udp_size);
 
     while (_running)
     {
+        if (limiter && next_clean < rate_limit::mono_clock::now())
+        {
+            limiter->clean();
+            next_clean = rate_limit::mono_clock::now() + _config->tick_period;
+        }
+
         net::ip_addr_gen destination;
         std::uint16_t dport = 0;
         const auto msg_size = _fd.receive(buffer, destination, dport);
@@ -93,16 +108,16 @@ void server_group::recv()
         }
         _stats->new_msg();
 
-        if (_rate_limt && !_rate_limt->event(destination))
-        {
-            continue;
-        }
-
         if (msg_size != expected_payload.size())
         {
             continue;
         }
         if (std::memcmp(expected_payload.data(), buffer.data(), msg_hdr_fixed) != 0)
+        {
+            continue;
+        }
+
+        if (limiter && !limiter->event(destination))
         {
             continue;
         }
@@ -130,20 +145,20 @@ void server_group::recv()
 }
 
 server::server(std::uint16_t port_, net::IpClass family_, std::shared_ptr<saver> saver_,
-               std::shared_ptr<rate_limit> rate_limt_)
+               std::shared_ptr<const config> config_)
     : _stats{ std::make_shared<stats>() }
 {
     switch (family_)
     {
     case net::IpClass::Ipv4:
-        _ip4.emplace(net::IpClass::Ipv4, port_, _stats, std::move(saver_), std::move(rate_limt_));
+        _ip4.emplace(net::IpClass::Ipv4, port_, _stats, std::move(saver_), std::move(config_));
         break;
     case net::IpClass::Ipv6:
-        _ip6.emplace(net::IpClass::Ipv6, port_, _stats, std::move(saver_), std::move(rate_limt_));
+        _ip6.emplace(net::IpClass::Ipv6, port_, _stats, std::move(saver_), std::move(config_));
         break;
     case net::IpClass::IpvAll:
-        _ip4.emplace(net::IpClass::Ipv4, port_, _stats, saver_, rate_limt_);
-        _ip6.emplace(net::IpClass::Ipv6, port_, _stats, std::move(saver_), std::move(rate_limt_));
+        _ip4.emplace(net::IpClass::Ipv4, port_, _stats, saver_, config_);
+        _ip6.emplace(net::IpClass::Ipv6, port_, _stats, std::move(saver_), std::move(config_));
         break;
     default:
         NSTL2_THROW_EXCEPTION("Unknown IP class");

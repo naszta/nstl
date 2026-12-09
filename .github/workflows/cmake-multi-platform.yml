@@ -55,7 +55,7 @@ jobs:
 
     env:
       NSTL_ENVIRONMENT: Github ${{ matrix.os }} ${{ matrix.cpp_compiler }} ${{ matrix.build_type }} chrono ${{ matrix.std_chrono }}
-      NSTL_REALIP_SRV: gateway.naszta.uk
+      NSTL_REALIP_SRV: ${{ secrets.ntfy_realip_srv }}
 
     steps:
     - name: Install packages (Linux)

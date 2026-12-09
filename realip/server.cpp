@@ -51,7 +51,9 @@ size_t create_response(std::span<char> target_, const net::ip_addr_gen& address)
 {
     static_assert(required_space <= message_size, "Invalid response buffer");
     const auto resp_payload = htonl(response_hdr_value);
+    // change the fix part to response
     std::memcpy(target_.data(), &resp_payload, msg_hdr_fixed);
+    // everything what is not header: null (so the random and time parts left remain)
     std::memset(target_.data() + msg_hdr_full_size, 0, message_size - msg_hdr_full_size);
 
     if (const auto ip4_ptr = std::get_if<net::ipv4_addr>(&address))
@@ -139,7 +141,7 @@ void server_group::recv()
         }
         if (_saver)
         {
-            _saver->push(destination, success);
+            _saver->push(destination, success, time_part(buffer));
         }
     }
 }

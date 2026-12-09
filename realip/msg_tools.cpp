@@ -1,29 +1,26 @@
 #include "msg_tools.hpp"
 
+#include <boost/endian/conversion.hpp>
+
 #include <cstring>
-
-#ifdef _WIN32
-#include <ws2tcpip.h>
-#else
-#include <arpa/inet.h>
-#endif
-
 #include <random>
 
 // clang-format off
 /*
 Payload:
-|                                                Request: total 128 bytes                                                        |
-| fix 32 bit header | 32 byte random number | the rest filled with 0s                                                            |
+|                                                Request: total 128 bytes                                                                                       |
+| fix 32 bit req. header | 32 byte random number | 8 byte unix epoch nanos |the rest filled with 0s                                                             |
+|                      header      44 bytes                                |                  payload  84 bytes                                                 |
 
-|                                                Response: total 128 bytes                                                       |
-| fix 32 bit header | 32 byte random number | 1 byte: IP size in bytes 4/16 | 4 or 16 bytes IP address | the rest filled with 0s |
+|                                                Response: total 128 bytes                                                                                      |
+| fix 32 bit resp header | 32 byte random number | 8 byte unix epoch nanos | 1 byte: IP size in bytes 4/16 | 4 or 16 bytes IP address | the rest filled with 0s |
+|                      header      44 bytes                                |            payload  84 bytes                                                       |
 */
 // clang-format on
 
 namespace nstl::realip
 {
-void msg_random(std::span<char> target_)
+void msg_random(const std::span<char, msg_hdr_random> target_)
 {
     thread_local std::random_device rd;
 
@@ -35,18 +32,26 @@ void msg_random(std::span<char> target_)
     }
 }
 
-msg_type msg_payload(const bool random_)
+void msg_time(const std::span<char, msg_hdr_time> target_)
+{
+    const time_point now{ std::chrono::system_clock::now() };
+    const std::int64_t value = boost::endian::native_to_big(now.time_since_epoch().count());
+    std::memcpy(target_.data(), &value, msg_hdr_time);
+}
+
+msg_type msg_payload(const bool new_)
 {
     static_assert(required_space <= message_size, "Invalid result buffer");
 
-    const auto hdr_payload = htonl(request_hdr_value);
+    const auto hdr_payload = boost::endian::native_to_big(request_hdr_value);
 
     msg_type retval;
     std::memset(retval.data(), 0, retval.size());
     std::memcpy(retval.data(), &hdr_payload, msg_hdr_fixed);
-    if (random_)
+    if (new_)
     {
-        msg_random(std::span{ retval.data() + msg_hdr_fixed, msg_hdr_random });
+        msg_random(std::span<char, msg_hdr_random>{ retval.data() + msg_hdr_fixed, msg_hdr_random });
+        msg_time(std::span<char, msg_hdr_time>{ retval.data() + msg_hdr_fixed + msg_hdr_random, msg_hdr_time });
     }
     return retval;
 }
@@ -55,5 +60,13 @@ std::string_view random_part(std::span<const char> src_)
 {
     NSTL2_THROW_EXCEPTION_IF(src_.size() < msg_hdr_full_size, "message size must be at least " << msg_hdr_full_size);
     return std::string_view{ src_.data() + msg_hdr_fixed, msg_hdr_random };
+}
+
+time_point time_part(std::span<const char> src_)
+{
+    NSTL2_THROW_EXCEPTION_IF(src_.size() < msg_hdr_full_size, "message size must be at least " << msg_hdr_full_size);
+    std::int64_t mono_time = 0;
+    std::memcpy(&mono_time, src_.data() + msg_hdr_fixed + msg_hdr_random, msg_hdr_time);
+    return time_point{ std::chrono::nanoseconds{ boost::endian::big_to_native(mono_time) } };
 }
 } // namespace nstl::realip

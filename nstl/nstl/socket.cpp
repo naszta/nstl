@@ -5,6 +5,7 @@
 
 #ifdef _WIN32
 #include <winsock2.h>
+#include <ws2tcpip.h>
 #include <mswsock.h>
 #include <io.h>
 #else
@@ -15,6 +16,7 @@
 #include <cerrno>
 #endif
 
+#include <cstring>
 #include <thread>
 #include <utility>
 
@@ -24,44 +26,55 @@ socket::socket() = default;
 
 namespace
 {
-int prot_converter(const protocol prot_)
+std::pair<int, int> prot_converter(const protocol prot_)
 {
     switch (prot_)
     {
     case protocol::tcp:
-        return IPPROTO_TCP;
+        return std::make_pair(SOCK_STREAM, IPPROTO_TCP);
     case protocol::udp:
-        return IPPROTO_UDP;
+        return std::make_pair(SOCK_DGRAM, IPPROTO_UDP);
     default:
         NSTL2_THROW_EXCEPTION("unknown protocol");
     }
 }
+#ifdef _WIN32
+using addr_len_t = int;
+#else
+using addr_len_t = socklen_t;
+#endif
 } // namespace
 
 socket::socket(const IpClass family_, const protocol prot_)
 {
+    static_assert(AF_INET != 0, "AF_INET is 0");
+    static_assert(AF_INET6 != 0, "AF_INET6 is 0");
+
     switch (family_)
     {
     case IpClass::Ipv4:
         _family = AF_INET;
-        _fd = ::socket(_family, SOCK_DGRAM, prot_converter(prot_));
         break;
     case IpClass::Ipv6:
-    {
         _family = AF_INET6;
-        _fd = ::socket(_family, SOCK_DGRAM, prot_converter(prot_));
+        break;
+    case IpClass::IpvAll:
+    default:
+        NSTL2_THROW_EXCEPTION("Unknown IP class");
+    }
 
+    const auto [sock_type, proto_type] = prot_converter(prot_);
+    _fd = ::socket(_family, sock_type, proto_type);
+    NSTL2_THROW_EXCEPTION_IF(_fd == invalid_socket, "socket is not valid");
+
+    if (family_ == IpClass::Ipv6)
+    {
         std::int32_t ivp6_only = 1;
         if (::setsockopt(_fd, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&ivp6_only), sizeof(ivp6_only)) <
             0)
         {
             NSTL_WARNING("IPV6_V6ONLY is not enabled for socket " << _fd);
         }
-    }
-    break;
-    case IpClass::IpvAll:
-    default:
-        NSTL2_THROW_EXCEPTION("Unknown IP class");
     }
 
     std::uint32_t buffer_size = 524288;
@@ -74,7 +87,7 @@ socket::socket(const IpClass family_, const protocol prot_)
 socket::~socket() { this->reset(); }
 
 socket::socket(socket&& other_) noexcept
-    : _fd{ std::exchange(other_._fd, INVALID_SOCKET) }, _family{ std::exchange(other_._family, 0) }
+    : _fd{ std::exchange(other_._fd, invalid_socket) }, _family{ std::exchange(other_._family, 0) }
 {
 }
 
@@ -83,7 +96,7 @@ socket& socket::operator=(socket&& other_) noexcept
     if (this != &other_)
     {
         this->reset();
-        _fd = std::exchange(other_._fd, INVALID_SOCKET);
+        _fd = std::exchange(other_._fd, invalid_socket);
         _family = std::exchange(other_._family, 0);
     }
     return *this;
@@ -91,14 +104,14 @@ socket& socket::operator=(socket&& other_) noexcept
 
 void socket::reset()
 {
-    if (_fd != INVALID_SOCKET)
+    if (_fd != invalid_socket)
     {
 #ifdef _WIN32
         ::closesocket(_fd);
 #else
         ::close(_fd);
 #endif
-        _fd = INVALID_SOCKET;
+        _fd = invalid_socket;
         _family = 0;
     }
 }
@@ -114,7 +127,7 @@ std::uint16_t socket::bind()
     {
         struct sockaddr_in addr;
         std::memset(&addr, 0, sizeof(struct sockaddr_in));
-        socklen_t len = sizeof(struct sockaddr_in);
+        addr_len_t len = sizeof(struct sockaddr_in);
         NSTL2_THROW_EXCEPTION_IF(::getsockname(_fd, reinterpret_cast<struct sockaddr*>(&addr), &len) != 0,
                                  "socket address cannot be resolved");
         return ntohs(addr.sin_port);
@@ -123,7 +136,7 @@ std::uint16_t socket::bind()
     {
         struct sockaddr_in6 addr;
         std::memset(&addr, 0, sizeof(struct sockaddr_in6));
-        socklen_t len = sizeof(struct sockaddr_in6);
+        addr_len_t len = sizeof(struct sockaddr_in6);
         NSTL2_THROW_EXCEPTION_IF(::getsockname(_fd, reinterpret_cast<struct sockaddr*>(&addr), &len) != 0,
                                  "socket address cannot be resolved");
         return ntohs(addr.sin6_port);
@@ -164,14 +177,14 @@ bool socket::bind(std::uint16_t port_, const bool reuse_)
         auto ptr = reinterpret_cast<sockaddr_in*>(&address);
         ptr->sin_family = AF_INET;
         ptr->sin_port = htons(port_);
-        return ::bind(_fd, reinterpret_cast<sockaddr*>(ptr), static_cast<int>(sizeof(sockaddr_in))) == 0;
+        return ::bind(_fd, reinterpret_cast<sockaddr*>(ptr), static_cast<addr_len_t>(sizeof(sockaddr_in))) == 0;
     }
     else if (_family == AF_INET6)
     {
         auto ptr = reinterpret_cast<sockaddr_in6*>(&address);
         ptr->sin6_family = AF_INET6;
         ptr->sin6_port = htons(port_);
-        return ::bind(_fd, reinterpret_cast<sockaddr*>(ptr), static_cast<int>(sizeof(sockaddr_in6))) == 0;
+        return ::bind(_fd, reinterpret_cast<sockaddr*>(ptr), static_cast<addr_len_t>(sizeof(sockaddr_in6))) == 0;
     }
     return false;
 }
@@ -196,17 +209,51 @@ void socket::recv_timeout(std::chrono::milliseconds to_)
     NSTL2_THROW_EXCEPTION_IF(res != 0, "Timeout cannot be set");
 }
 
-bool socket::sendto(std::span<const char> data_, const ip_addr_gen& ip_, std::uint16_t port_)
+bool socket::sendto(const ipv4_addr& ip_, const std::uint16_t port_, const std::span<const char> data_)
 {
     NSTL2_THROW_EXCEPTION_IF(!this->valid(), "Invalid socket cannot bound");
+    NSTL2_THROW_EXCEPTION_IF(_family != AF_INET, "socket is IPv6, target addres is IPv4");
     if (data_.empty())
     {
         return false;
     }
-    sockaddr_storage address;
-    const auto size = convert_to_native(ip_, port_, address);
-    return 0 <=
-           ::sendto(_fd, data_.data(), static_cast<int>(data_.size()), 0, reinterpret_cast<sockaddr*>(&address), size);
+    sockaddr_in destination;
+    std::memset(&destination, 0, sizeof(sockaddr_in));
+    destination.sin_family = AF_INET;
+    destination.sin_port = htons(port_);
+    std::memcpy(&destination.sin_addr, ip_.data(), ip_.size());
+    return 0 <= ::sendto(_fd, data_.data(), static_cast<addr_len_t>(data_.size()), 0,
+                         reinterpret_cast<sockaddr*>(&destination), static_cast<addr_len_t>(sizeof(sockaddr_in)));
+}
+
+bool socket::sendto(const ipv6_addr& ip_, const std::uint16_t port_, const std::span<const char> data_)
+{
+    NSTL2_THROW_EXCEPTION_IF(!this->valid(), "Invalid socket cannot bound");
+    NSTL2_THROW_EXCEPTION_IF(_family != AF_INET6, "socket is IPv6, target addres is IPv4");
+    if (data_.empty())
+    {
+        return false;
+    }
+    sockaddr_in6 destination;
+    std::memset(&destination, 0, sizeof(sockaddr_in6));
+    destination.sin6_family = AF_INET6;
+    destination.sin6_port = htons(port_);
+    std::memcpy(&destination.sin6_addr, ip_.data(), ip_.size());
+    return 0 <= ::sendto(_fd, data_.data(), static_cast<addr_len_t>(data_.size()), 0,
+                         reinterpret_cast<sockaddr*>(&destination), static_cast<addr_len_t>(sizeof(sockaddr_in6)));
+}
+
+bool socket::sendto(const ip_addr_gen& ip_, const std::uint16_t port_, const std::span<const char> data_)
+{
+    if (const auto ip4_ptr = std::get_if<ipv4_addr>(&ip_))
+    {
+        return this->sendto(*ip4_ptr, port_, data_);
+    }
+    else if (const auto ip6_ptr = std::get_if<ipv6_addr>(&ip_))
+    {
+        return this->sendto(*ip6_ptr, port_, data_);
+    }
+    return false;
 }
 
 namespace
@@ -237,16 +284,44 @@ bool is_socket_broken(const int code_)
     return code_ == EBADF || code_ == ENOTSOCK;
 #endif
 }
+
+bool copy_address(const sockaddr_storage& source_, ip_addr_gen& sip_, std::uint16_t& sport_)
+{
+    switch (source_.ss_family)
+    {
+    case AF_INET:
+    {
+        const auto ptr = reinterpret_cast<const sockaddr_in*>(&source_);
+        auto& target = sip_.emplace<ipv4_addr>();
+        sport_ = ntohs(ptr->sin_port);
+        std::memcpy(target.data(), &ptr->sin_addr, target.size());
+        return true;
+    }
+    case AF_INET6:
+    {
+        const auto ptr = reinterpret_cast<const sockaddr_in6*>(&source_);
+        auto& target = sip_.emplace<ipv6_addr>();
+        sport_ = ntohs(ptr->sin6_port);
+        std::memcpy(target.data(), &ptr->sin6_addr, target.size());
+        return true;
+    }
+    default:
+        return false;
+    }
+}
 } // namespace
 
-std::uint32_t socket::receive(std::span<char> data_, sockaddr_storage& src_)
+std::uint32_t socket::receive(std::span<char> data_, ip_addr_gen& sip_, std::uint16_t& sport_)
 {
+    constexpr std::chrono::milliseconds no_full_cpu{2};
     NSTL2_THROW_EXCEPTION_IF(!this->valid(), "Invalid socket cannot bound");
-    std::memset(&src_, 0, sizeof(sockaddr_storage));
 
-    socklen_t src_len = static_cast<socklen_t>(sizeof(sockaddr_storage));
-    const auto rc =
-        ::recvfrom(_fd, data_.data(), static_cast<int>(data_.size()), 0, reinterpret_cast<sockaddr*>(&src_), &src_len);
+    sockaddr_storage src_addr;
+    addr_len_t src_len = static_cast<addr_len_t>(sizeof(src_addr));
+    std::memset(&src_addr, 0, sizeof(src_addr));
+    const auto rc = ::recvfrom(_fd, data_.data(), static_cast<addr_len_t>(data_.size()), 0,
+                               reinterpret_cast<sockaddr*>(&src_addr), &src_len);
+
     if (rc < 0)
     {
         const int code = socket_error_code();
@@ -260,7 +335,11 @@ std::uint32_t socket::receive(std::span<char> data_, sockaddr_storage& src_)
             return invalid;
         }
         NSTL_WARNING_THROTTLED(std::chrono::seconds{ 10 }, "Invalid UDP packet");
-        std::this_thread::yield();
+        std::this_thread::sleep_for(no_full_cpu);
+        return 0;
+    }
+    if (!copy_address(src_addr, sip_, sport_))
+    {
         return 0;
     }
     return static_cast<std::uint32_t>(rc);
@@ -292,63 +371,30 @@ std::optional<IpClass> socket::family() const
     }
 }
 
-namespace
+bool send_udp_packet(const net::ipv4_addr& ip_, const std::uint16_t port_, const std::span<const char> data_)
 {
-struct address_visitor
-{
-    sockaddr_storage* address;
-    std::uint16_t port;
-
-    int operator()(const ipv4_addr& ip_) const
-    {
-        auto ptr = reinterpret_cast<sockaddr_in*>(address);
-        ptr->sin_family = AF_INET;
-        ptr->sin_port = htons(port);
-        std::memcpy(&ptr->sin_addr, ip_.data(), ip_.size());
-
-        return static_cast<int>(sizeof(sockaddr_in));
-    }
-
-    int operator()(const ipv6_addr& ip_) const
-    {
-        auto ptr = reinterpret_cast<sockaddr_in6*>(address);
-        ptr->sin6_family = AF_INET6;
-        ptr->sin6_port = htons(port);
-        std::memcpy(&ptr->sin6_addr, ip_.data(), ip_.size());
-        return static_cast<int>(sizeof(sockaddr_in6));
-    }
-};
-} // namespace
-
-int convert_to_native(const ip_addr_gen& ip_, const std::uint16_t port_, sockaddr_storage& tgt_)
-{
-    std::memset(&tgt_, 0, sizeof(sockaddr_storage));
-    const address_visitor visitor{ .address = &tgt_, .port = port_ };
-    return std::visit(visitor, ip_);
+    socket fd{ IpClass::Ipv4, protocol::udp };
+    fd.bind();
+    return fd.sendto(ip_, port_, data_);
 }
 
-bool convert_from_native(const sockaddr_storage& src_, ip_addr_gen& ip_, std::uint16_t& port_)
+bool send_udp_packet(const net::ipv6_addr& ip_, const std::uint16_t port_, const std::span<const char> data_)
 {
-    switch (src_.ss_family)
+    socket fd{ IpClass::Ipv6, protocol::udp };
+    fd.bind();
+    return fd.sendto(ip_, port_, data_);
+}
+
+bool send_udp_packet(const net::ip_addr_gen& ip_, std::uint16_t port_, std::span<const char> data_)
+{
+    if (const auto ip4_ptr = std::get_if<ipv4_addr>(&ip_))
     {
-    case AF_INET:
+        return send_udp_packet(*ip4_ptr, port_, data_);
+    }
+    else if (const auto ip6_ptr = std::get_if<ipv6_addr>(&ip_))
     {
-        const auto ptr = reinterpret_cast<const sockaddr_in*>(&src_);
-        port_ = ntohs(ptr->sin_port);
-        auto& address = ip_.emplace<net::ipv4_addr>();
-        std::memcpy(address.data(), &ptr->sin_addr, address.size());
-        return true;
+        return send_udp_packet(*ip6_ptr, port_, data_);
     }
-    case AF_INET6:
-    {
-        const auto ptr = reinterpret_cast<const sockaddr_in6*>(&src_);
-        port_ = ntohs(ptr->sin6_port);
-        auto& address = ip_.emplace<net::ipv6_addr>();
-        std::memcpy(address.data(), &ptr->sin6_addr, address.size());
-        return true;
-    }
-    default:
-        return false;
-    }
+    return false;
 }
 } // namespace nstl::net

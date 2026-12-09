@@ -48,10 +48,16 @@ std::string get_uuid()
 
 TEST(Ntfy, Test)
 {
+    auto token = nstl::ntfy::ntfy::get_token();
+    if (token.empty())
+    {
+        GTEST_SKIP();
+    }
+
     const auto uuid = get_uuid();
     constexpr const std::string_view topic{ "nasztadev" };
     const auto collector = std::make_shared<value_checker>(uuid);
-    const auto reader = std::make_shared<nstl::ntfy::ntfy>();
+    const auto reader = std::make_shared<nstl::ntfy::ntfy>(std::move(token));
     std::thread listener{ [collector, reader, topic]()
                           {
                               reader->subscribe(

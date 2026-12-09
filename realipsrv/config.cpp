@@ -67,6 +67,21 @@ config parse_from(const nlohmann::json& src_)
         retval.data = ditr->get<nlohmann::json::string_t>();
     }
 
+    if (const auto titr = src_.find("ticks"); titr != src_.end())
+    {
+        NSTL2_THROW_EXCEPTION_IF(!titr->is_number_integer(), "ticks expected to be unsigned integer");
+        retval.ticks = titr->get<nlohmann::json::number_integer_t>();
+        NSTL2_THROW_EXCEPTION_IF(retval.ticks < 0, "ticks must be non negative duration");
+    }
+
+    if (const auto titr = src_.find("tick_period"); titr != src_.end())
+    {
+        NSTL2_THROW_EXCEPTION_IF(!titr->is_number_integer(), "tick_period expected to be unsigned integer");
+        retval.tick_period = std::chrono::milliseconds{ titr->get<nlohmann::json::number_integer_t>() };
+        NSTL2_THROW_EXCEPTION_IF(retval.log_period < std::chrono::milliseconds::zero(),
+                                 "tick period must be non negative duration");
+    }
+
     return retval;
 }
 

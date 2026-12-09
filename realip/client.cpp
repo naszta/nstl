@@ -66,6 +66,7 @@ client_group::client_group(net::IpClass family_, const result_cb& result_, is_ou
     NSTL2_THROW_EXCEPTION_IF(!_fd.valid(), "socket cannot be opened");
     _sport = _fd.bind();
     _fd.disable_udp_conn_reset();
+    _fd.recv_timeout(std::chrono::milliseconds{ 300 });
 
     _running = true;
     _worker = std::thread{ &client_group::recv, this };
@@ -81,7 +82,7 @@ client_group::~client_group()
 
 bool client_group::sendto(std::span<const char> data_, const net::ip_addr_gen& ip_, std::uint16_t port_)
 {
-    return _fd.sendto(data_, ip_, port_);
+    return _fd.sendto(ip_, port_, data_);
 }
 
 void client_group::recv()
@@ -90,18 +91,17 @@ void client_group::recv()
 
     std::vector<char> buffer;
     buffer.resize(max_udp_size);
-    sockaddr_storage src_address;
 
     if (_workers) [[likely]]
     {
         _workers->fetch_add(1);
     }
 
-    _fd.recv_timeout(std::chrono::milliseconds{ 300 });
-
     while (_running)
     {
-        const auto msg_size = _fd.receive(buffer, src_address);
+        net::ip_addr_gen msg_address;
+        std::uint16_t msg_port = 0;
+        const auto msg_size = _fd.receive(buffer, msg_address, msg_port);
         if (msg_size == 0)
         {
             continue;
@@ -110,12 +110,6 @@ void client_group::recv()
         {
             _running = false;
             return;
-        }
-        net::ip_addr_gen msg_address;
-        std::uint16_t msg_port = 0;
-        if (!net::convert_from_native(src_address, msg_address, msg_port))
-        {
-            continue;
         }
 
         if (!_checker(msg_address, msg_port))

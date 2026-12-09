@@ -1,8 +1,9 @@
 #ifndef _NSTL_REALIP_CLIENT
 #define _NSTL_REALIP_CLIENT 1
 
+#include <nstl/socket.hpp>
+
 #include "id_store.hpp"
-#include "socket.hpp"
 #include "msg_tools.hpp"
 
 #include <atomic>
@@ -16,6 +17,7 @@
 
 namespace nstl::realip
 {
+// it should be thread safe
 using result_cb = std::function<void(const net::ip_addr_gen& ip_)>;
 using is_our_target = std::function<bool(const net::ip_addr_gen& ip_, std::uint16_t port_)>;
 using id_checker = std::function<bool(std::string_view id_)>;

@@ -1,5 +1,6 @@
 #include "server.hpp"
 #include "msg_tools.hpp"
+#include "rate_limit.hpp"
 #include "saver.hpp"
 #include "stats.hpp"
 
@@ -21,13 +22,15 @@ namespace nstl::realip
 {
 
 server_group::server_group(nstl::net::IpClass family_, std::uint16_t dport_, std::shared_ptr<stats> stats_,
-                           std::shared_ptr<saver> saver_)
-    : _dport{ dport_ }, _stats{ std::move(stats_) }, _saver{std::move(saver_)}, _fd{ family_, net::protocol::udp }
+                           std::shared_ptr<saver> saver_, std::shared_ptr<rate_limit> rate_limt_)
+    : _dport{ dport_ }, _stats{ std::move(stats_) }, _saver{ std::move(saver_) }, _rate_limt{ std::move(rate_limt_) },
+      _fd{ family_, net::protocol::udp }
 {
     NSTL2_THROW_EXCEPTION_IF(!_stats, "Stats must not be nullptr");
     NSTL2_THROW_EXCEPTION_IF(!_fd.valid(), "IPv4 socket cannot be opened");
     NSTL2_THROW_EXCEPTION_IF(!_fd.bind(_dport), dport_ << " bind failed");
     _fd.disable_udp_conn_reset();
+    _fd.recv_timeout(std::chrono::milliseconds{ 300 });
     _running = true;
     _worker = std::thread{ &server_group::recv, this };
 }
@@ -43,25 +46,23 @@ server_group::~server_group()
 namespace
 {
 // target_ holds the validated request: keep its fixed header and random id, replace the rest with the response
-size_t create_response(std::span<char> target_, const sockaddr_storage& address)
+size_t create_response(std::span<char> target_, const net::ip_addr_gen& address)
 {
     static_assert(required_space <= message_size, "Invalid response buffer");
     const auto resp_payload = htonl(response_hdr_value);
     std::memcpy(target_.data(), &resp_payload, msg_hdr_fixed);
     std::memset(target_.data() + msg_hdr_full_size, 0, message_size - msg_hdr_full_size);
 
-    if (address.ss_family == AF_INET)
+    if (const auto ip4_ptr = std::get_if<net::ipv4_addr>(&address))
     {
-        target_[msg_hdr_full_size] = net::ipv4_size;
-        auto ptr = reinterpret_cast<const sockaddr_in*>(&address);
-        std::memcpy(target_.data() + msg_hdr_full_size + 1, &ptr->sin_addr, net::ipv4_size);
+        target_[msg_hdr_full_size] = static_cast<char>(ip4_ptr->size());
+        std::memcpy(target_.data() + msg_hdr_full_size + 1, ip4_ptr->data(), ip4_ptr->size());
         return message_size;
     }
-    if (address.ss_family == AF_INET6)
+    if (const auto ip6_ptr = std::get_if<net::ipv6_addr>(&address))
     {
-        target_[msg_hdr_full_size] = net::ipv6_size;
-        auto ptr = reinterpret_cast<const sockaddr_in6*>(&address);
-        std::memcpy(target_.data() + msg_hdr_full_size + 1, &ptr->sin6_addr, net::ipv6_size);
+        target_[msg_hdr_full_size] = static_cast<char>(ip6_ptr->size());
+        std::memcpy(target_.data() + msg_hdr_full_size + 1, ip6_ptr->data(), ip6_ptr->size());
         return message_size;
     }
 
@@ -75,13 +76,12 @@ void server_group::recv()
 
     std::vector<char> buffer;
     buffer.resize(max_udp_size);
-    sockaddr_storage address;
-
-    _fd.recv_timeout(std::chrono::milliseconds{ 300 });
 
     while (_running)
     {
-        const auto msg_size = _fd.receive(buffer, address);
+        net::ip_addr_gen destination;
+        std::uint16_t dport = 0;
+        const auto msg_size = _fd.receive(buffer, destination, dport);
         if (msg_size == 0)
         {
             continue;
@@ -93,6 +93,11 @@ void server_group::recv()
         }
         _stats->new_msg();
 
+        if (_rate_limt && !_rate_limt->event(destination))
+        {
+            continue;
+        }
+
         if (msg_size != expected_payload.size())
         {
             continue;
@@ -102,48 +107,43 @@ void server_group::recv()
             continue;
         }
 
-        const auto resp_size = create_response(buffer, address);
+        const auto resp_size = create_response(buffer, destination);
         if (resp_size == 0)
         {
             continue;
         }
-        net::ip_addr_gen destination;
-        std::uint16_t dport = 0;
-
-        if (!net::convert_from_native(address, destination, dport))
-        {
-            continue;
-        }
-
-        if (_saver)
-        {
-            _saver->push(destination);
-        }
-
-        if (_fd.sendto(std::span<const char>{ buffer.data(), resp_size }, destination, dport))
+        bool success = false;
+        if (_fd.sendto(destination, dport, std::span<const char>{ buffer.data(), resp_size }))
         {
             _stats->done();
+            success = true;
         }
         else
         {
             NSTL_WARNING_THROTTLED(std::chrono::seconds{ 10 }, "UDP send failed");
         }
+        if (_saver)
+        {
+            _saver->push(destination, success);
+        }
     }
 }
 
-server::server(std::uint16_t port_, net::IpClass family_, std::shared_ptr<saver> saver_) : _stats{ std::make_shared<stats>() }
+server::server(std::uint16_t port_, net::IpClass family_, std::shared_ptr<saver> saver_,
+               std::shared_ptr<rate_limit> rate_limt_)
+    : _stats{ std::make_shared<stats>() }
 {
     switch (family_)
     {
     case net::IpClass::Ipv4:
-        _ip4.emplace(net::IpClass::Ipv4, port_, _stats, std::move(saver_));
+        _ip4.emplace(net::IpClass::Ipv4, port_, _stats, std::move(saver_), std::move(rate_limt_));
         break;
     case net::IpClass::Ipv6:
-        _ip6.emplace(net::IpClass::Ipv6, port_, _stats, std::move(saver_));
+        _ip6.emplace(net::IpClass::Ipv6, port_, _stats, std::move(saver_), std::move(rate_limt_));
         break;
     case net::IpClass::IpvAll:
-        _ip4.emplace(net::IpClass::Ipv4, port_, _stats, saver_);
-        _ip6.emplace(net::IpClass::Ipv6, port_, _stats, std::move(saver_));
+        _ip4.emplace(net::IpClass::Ipv4, port_, _stats, saver_, rate_limt_);
+        _ip6.emplace(net::IpClass::Ipv6, port_, _stats, std::move(saver_), std::move(rate_limt_));
         break;
     default:
         NSTL2_THROW_EXCEPTION("Unknown IP class");

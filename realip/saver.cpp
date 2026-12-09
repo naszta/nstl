@@ -1,6 +1,7 @@
 #include "saver.hpp"
 
 #include <nstl/exception.hpp>
+#include <nstl/scope_exit.hpp>
 
 #include <format>
 #include <iterator>
@@ -9,29 +10,37 @@ namespace fs = std::filesystem;
 
 namespace nstl::realip
 {
+namespace
+{
+std::ostream& to_stream(std::ostream& os_, const saver::data_type& data_)
+{
+    std::format_to(std::ostream_iterator<char>{ os_ }, "{:%FT%TZ}", std::get<saver::time_point>(data_));
+    os_ << ',';
+    net::to_stream(os_, std::get<net::ip_addr_gen>(data_));
+    os_ << ',';
+    os_ << (std::get<bool>(data_) ? '1' : '0');
+    os_ << '\n';
+    return os_;
+}
+}
+
 void saver::worker(std::ofstream file_)
 {
-    data_type data;
-
+    data_type_opt data;
+    const auto final_flush = on_scope_exit([&file_]() { file_.flush(); });
     while (true)
     {
         _queue.pop(data);
-        if (data.has_value()) [[likely]]
+        do
         {
-            const auto& item = data.value();
-
-            std::format_to(std::ostream_iterator<char>{ file_ }, "{:%FT%TZ}", std::get<time_point>(item));
-            file_ << ',';
-            net::to_stream(file_, std::get<net::ip_addr_gen>(item));
-            file_ << ',';
-            file_ << (std::get<bool>(item) ? '1' : '0');
-            file_ << '\n';
+            if (!data.has_value())[[unlikely]]
+            {
+                return;
+            }
+            to_stream(file_, data.value());
         }
-        else
-        {
-            file_.flush();
-            return;
-        }
+        while (_queue.try_pop(data));
+        file_.flush();
     }
 }
 
@@ -45,7 +54,8 @@ saver::saver(const fs::path& path_)
     {
         file << "time,address,success" << std::endl;
     }
-    _queue.set_capacity(10000);
+    // no limit on file: we have limit on ticking rate
+    // _queue.set_capacity(10000);
     _up = true;
     _runner = std::thread{ &saver::worker, this, std::move(file) };
 }
@@ -67,9 +77,8 @@ bool saver::push(const net::ipv4_addr& addr_, bool success_)
 {
     if (_up.load(std::memory_order::relaxed))[[likely]]
     {
-        data_type data;
-        data.emplace(std::chrono::system_clock::now(), addr_, success_);
-        return _queue.try_push(std::move(data));
+        data_type data{ std::chrono::system_clock::now(), addr_, success_ };
+        return _queue.try_emplace(std::move(data));
     }
     return false;
 }
@@ -78,9 +87,8 @@ bool saver::push(const net::ipv6_addr& addr_, bool success_)
 {
     if (_up.load(std::memory_order::relaxed)) [[likely]]
     {
-        data_type data;
-        data.emplace(std::chrono::system_clock::now(), addr_, success_);
-        return _queue.try_push(std::move(data));
+        data_type data{ std::chrono::system_clock::now(), addr_, success_ };
+        return _queue.try_emplace(std::move(data));
     }
     return false;
 }
@@ -89,9 +97,8 @@ bool saver::push(const net::ip_addr_gen& addr_, bool success_)
 {
     if (_up.load(std::memory_order::relaxed)) [[likely]]
     {
-        data_type data;
-        data.emplace(std::chrono::system_clock::now(), addr_, success_);
-        return _queue.try_push(std::move(data));
+        data_type data{ std::chrono::system_clock::now(), addr_, success_ };
+        return _queue.try_emplace(std::move(data));
     }
     return false;
 }

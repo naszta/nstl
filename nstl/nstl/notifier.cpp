@@ -64,8 +64,7 @@ bool one_thread_notifier::event(const log::level::values level, const std::strin
     }
     if (_up.load(std::memory_order::relaxed))[[likely]]
     {
-        _queue.push(std::make_pair(level, std::string{ line.data(), line.size() }));
-        return true;
+        return _queue.try_emplace(std::make_pair(level, std::string{ line.data(), line.size() }));
     }
     return false;
 }

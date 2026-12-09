@@ -14,21 +14,21 @@ namespace nstl::realip
 {
 class saver;
 class stats;
-class rate_limit;
+struct config;
 
 class server_group
 {
     const std::uint16_t _dport{ 0 };
     const std::shared_ptr<stats> _stats;
     const std::shared_ptr<saver> _saver;
-    const std::shared_ptr<rate_limit> _rate_limt;
+    const std::shared_ptr<const config> _config;
     net::socket _fd;
     std::thread _worker;
     std::atomic_bool _running{ false };
 
 public:
     server_group(nstl::net::IpClass family_, std::uint16_t port_, std::shared_ptr<stats> stats_,
-                 std::shared_ptr<saver> saver_, std::shared_ptr<rate_limit> rate_limt_);
+                 std::shared_ptr<saver> saver_, std::shared_ptr<const config> config_);
     ~server_group();
     server_group(const server_group&) = delete;
     server_group& operator=(const server_group&) = delete;
@@ -44,7 +44,7 @@ class server
 
 public:
     explicit server(std::uint16_t port_, net::IpClass family_ = net::IpClass::IpvAll,
-                    std::shared_ptr<saver> saver_ = nullptr, std::shared_ptr<rate_limit> rate_limt_ = nullptr);
+                    std::shared_ptr<saver> saver_ = nullptr, std::shared_ptr<const config> config_ = nullptr);
     std::shared_ptr<const stats> get_stats() const { return _stats; }
 };
 

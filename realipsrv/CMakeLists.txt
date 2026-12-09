@@ -1,13 +1,4 @@
-SET(realipsrvHdrs
-  config.hpp
-)
-
-SET(realipsrvSrcs
-  config.cpp
-  main.cpp
-)
-
-ADD_EXECUTABLE(realipsrv ${realipsrvSrcs} ${realipsrvHdrs})
+ADD_EXECUTABLE(realipsrv main.cpp)
 
 TARGET_LINK_LIBRARIES(realipsrv realiplib Boost::headers Boost::program_options nlohmann_json::nlohmann_json)
 

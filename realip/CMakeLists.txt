@@ -1,5 +1,6 @@
 SET(realiplibHdrs
     client.hpp
+    config.hpp
     id_store.hpp
     msg_tools.hpp
     rate_limit.hpp
@@ -10,6 +11,7 @@ SET(realiplibHdrs
 
 SET(realiplibSrcs
     client.cpp
+    config.cpp
     id_store.cpp
     msg_tools.cpp
     rate_limit.cpp

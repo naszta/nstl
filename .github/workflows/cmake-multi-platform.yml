@@ -47,6 +47,7 @@ jobs:
     env:
       NTFY_TOKEN: ${{ (matrix.c_compiler == 'clang' && matrix.std_chrono == 'AUTO') && secrets.ntfy_token || '' }}
       NSTL_REALIP_SRV: ${{ (matrix.c_compiler == 'clang' && matrix.std_chrono == 'AUTO') && secrets.ntfy_realip_srv || '' }}
+      GITHUB_PR_NUMBER: ${{ github.event.pull_request.number }}
 
     steps:
     - name: Install packages (Linux)

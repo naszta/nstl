@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <memory>
 #include <string_view>
 #include <string>
 #include <cstdint>
@@ -23,9 +24,9 @@ struct config
     std::chrono::milliseconds tick_period{ std::chrono::milliseconds::zero() };
 };
 
-config parse_from(const nlohmann::json& src_);
-config parse_payload(std::string_view payload_);
-config parse_file(const std::filesystem::path& path_);
+std::shared_ptr<config> parse_from(const nlohmann::json& src_);
+std::shared_ptr<config> parse_payload(std::string_view payload_);
+std::shared_ptr<config> parse_file(const std::filesystem::path& path_);
 
 nstl::net::IpClass parse_ip_family(std::string_view view_);
 } // namespace nstl::realip

@@ -199,5 +199,7 @@ TEST(RealIp, RateLimet)
     EXPECT_TRUE(limiting.event(address));
     EXPECT_FALSE(limiting.event(address));
     EXPECT_FALSE(limiting.empty());
-    EXPECT_EQ(limiting.clean(), 0U);
+    EXPECT_TRUE(limiting.set_duration(std::chrono::milliseconds{ 1 }));
+    std::this_thread::sleep_for(std::chrono::milliseconds{ 50 });
+    EXPECT_EQ(limiting.clean(), 2U);
 }

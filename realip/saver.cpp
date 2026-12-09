@@ -43,8 +43,9 @@ saver::saver(const fs::path& path_)
     NSTL2_THROW_EXCEPTION_IF(!file.is_open(), path_ << " cannot be opened for write");
     if (new_file)
     {
-        file << "time,address" << std::endl;
+        file << "time,address,success" << std::endl;
     }
+    _queue.set_capacity(10000);
     _up = true;
     _runner = std::thread{ &saver::worker, this, std::move(file) };
 }
@@ -68,8 +69,7 @@ bool saver::push(const net::ipv4_addr& addr_, bool success_)
     {
         data_type data;
         data.emplace(std::chrono::system_clock::now(), addr_, success_);
-        _queue.push(std::move(data));
-        return true;
+        return _queue.try_push(std::move(data));
     }
     return false;
 }
@@ -80,8 +80,7 @@ bool saver::push(const net::ipv6_addr& addr_, bool success_)
     {
         data_type data;
         data.emplace(std::chrono::system_clock::now(), addr_, success_);
-        _queue.push(std::move(data));
-        return true;
+        return _queue.try_push(std::move(data));
     }
     return false;
 }
@@ -92,8 +91,7 @@ bool saver::push(const net::ip_addr_gen& addr_, bool success_)
     {
         data_type data;
         data.emplace(std::chrono::system_clock::now(), addr_, success_);
-        _queue.push(std::move(data));
-        return true;
+        return _queue.try_push(std::move(data));
     }
     return false;
 }

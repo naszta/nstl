@@ -6,6 +6,8 @@ if (NSTL_USING_OPENSSL)
   include_directories(${OPENSSL_INCLUDE_DIR})
 endif()
 
+set(NSTL_USE_TELEMETRY ON CACHE BOOL "Turn on/off telemetry engine")
+
 SET(nstllibHdrs
   nstl/args_editor.hpp
   nstl/backtrace.hpp
@@ -45,7 +47,6 @@ SET(nstllibHdrs
   nstl/signal_barrier.hpp
   nstl/socket.hpp
   nstl/string.hpp
-  nstl/telemetry.hpp
   nstl/temp_dir.hpp
   nstl/unlock_guard.hpp
   nstl/vector.hpp
@@ -73,9 +74,13 @@ SET(nstllibSrcs
   nstl/ping.cpp
   nstl/signal_barrier_common.cpp
   nstl/socket.cpp
-  nstl/telemetry.cpp
   nstl/temp_dir.cpp
 )
+
+if (NSTL_USE_TELEMETRY)
+  list(APPEND nstllibHdrs nstl/telemetry.hpp)
+  list(APPEND nstllibSrcs nstl/telemetry.cpp)
+endif()
 
 CONFIGURE_FILE(${nstllib_SOURCE_DIR}/version.cpp.in ${nstllib_BINARY_DIR}/version.cpp @ONLY)
 list(APPEND nstllibSrcs ${nstllib_BINARY_DIR}/version.cpp)
@@ -129,6 +134,9 @@ ADD_LIBRARY(nstllib ${nstllibHdrs} ${nstllibSrcs})
 
 target_compile_features(nstllib PUBLIC cxx_std_20)
 target_include_directories(nstllib PUBLIC ${nstllib_SOURCE_DIR} ${Boost_INCLUDE_DIRS})
+if (NSTL_USE_TELEMETRY)
+  target_compile_definitions(nstllib PUBLIC NSTL_USE_TELEMETRY)
+endif()
 
 if (NOT MSVC)
   target_compile_options(nstllib PRIVATE -frounding-math)

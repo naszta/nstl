@@ -1,5 +1,7 @@
 #include <nstl/version.hpp>
+#ifdef NSTL_USE_TELEMETRY
 #include <nstl/telemetry.hpp>
+#endif
 
 #include <gtest/gtest.h>
 
@@ -20,4 +22,11 @@ TEST(VersionTest, ContentCheck)
     EXPECT_NE(build_ver.compare("0"), 0) << "cmake build generation failed";
 }
 
-TEST(Telemetry, BasicTest) { EXPECT_TRUE(nstl::send_telemetry()); }
+TEST(Telemetry, BasicTest)
+{
+#ifdef NSTL_USE_TELEMETRY
+    EXPECT_TRUE(nstl::send_telemetry());
+#else
+    GTEST_SKIP();
+#endif
+}

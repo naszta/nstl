@@ -72,6 +72,7 @@ jobs:
         -DCMAKE_C_COMPILER=${{ matrix.c_compiler }}
         -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
         -DNSTL_USING_STD_CHRONO=${{ matrix.std_chrono }}
+        -DNSTL_USE_TELEMETRY=${{ matrix.std_chrono }}
         -S ${{ github.workspace }}
 
     - name: Configure CMake (auto)

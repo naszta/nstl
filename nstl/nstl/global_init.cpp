@@ -1,7 +1,9 @@
 #include "global_init.hpp"
 #include "exception.hpp"
 #include "backtrace.hpp"
+#ifdef NSTL_USE_TELEMETRY
 #include "telemetry.hpp"
+#endif
 
 #include <atomic>
 
@@ -67,7 +69,9 @@ global_init::global_init(bool signal_init_, const bool curl_init_) : _curl_init{
 #endif
     }
 
+#ifdef NSTL_USE_TELEMETRY
     send_telemetry();
+#endif
 }
 
 global_init::~global_init()

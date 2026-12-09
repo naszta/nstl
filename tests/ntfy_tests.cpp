@@ -88,7 +88,7 @@ TEST(Ntfy, Test)
     const auto environment = nstl::get_env_var("NSTL_ENVIRONMENT", "Local unittest");
     const auto github_pr = nstl::get_env_var("GITHUB_PR_NUMBER");
     const auto message = std::format("Version: {} {} {} {}", nstl::version(), host, uuid, environment);
-    const auto title = github_pr.empty() ? std::string{ "nstl unitest" } : std::format("nstl unitest: {}", github_pr);
+    const auto title = github_pr.empty() ? std::string{ "nstl unitest" } : std::format("nstl unitest: PR {}", github_pr);
 
     auto msgid = client->message(topic, title, message, uuid);
     ASSERT_TRUE(msgid.has_value());

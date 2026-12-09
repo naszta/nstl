@@ -109,7 +109,8 @@ TEST(RealIp, ClientTest)
         nstl::realip::server basic_server{ server_port, nstl::net::IpClass::Ipv4 };
 
         nstl::realip::client client{ target_host, server_port,
-            [res](const nstl::net::ip_addr_gen& ip_){ std::visit(*res, ip_); },
+                                     [res](const nstl::net::ip_addr_gen& ip_, std::chrono::nanoseconds /*latency_*/)
+                                     { std::visit(*res, ip_); },
             nstl::net::IpClass::Ipv4 };
 
         for (int retries = 0; retries < num_of_retries; ++retries)
@@ -167,7 +168,7 @@ TEST(RealIp, RealClientTest)
     const auto collector = std::make_shared<result_collector>();
 
     nstl::realip::client client{ udp_server, server_port,
-        [collector](const nstl::net::ip_addr_gen& ip_)
+        [collector](const nstl::net::ip_addr_gen& ip_, std::chrono::nanoseconds /* latency_ */)
         {
             const auto ipstr = nstl::net::to_string(ip_);
             collector->result_arrived();

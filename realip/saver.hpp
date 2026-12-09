@@ -9,20 +9,20 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <optional>
+#include <memory>
 #include <thread>
-#include <tuple>
 
 namespace nstl::realip
 {
+struct saver_data_type;
+
 class saver
 {
 public:
     using duration = std::chrono::nanoseconds;
     using time_point = std::chrono::sys_time<duration>;
-    using data_type = std::tuple<time_point, net::ip_addr_gen, bool>;
-    using data_type_opt = std::optional<data_type>;
-    using store_type = tbb::concurrent_bounded_queue<data_type_opt>;
+    using data_type_ptr = std::shared_ptr<const saver_data_type>;
+    using store_type = tbb::concurrent_bounded_queue<data_type_ptr>;
 
 private:
     std::atomic_bool _up{ false };
@@ -39,9 +39,9 @@ public:
     saver(const saver&) = delete;
     saver& operator=(const saver&) = delete;
 
-    bool push(const net::ipv4_addr& addr_, bool success_);
-    bool push(const net::ipv6_addr& addr_, bool success_);
-    bool push(const net::ip_addr_gen& addr_, bool success_);
+    bool push(const net::ipv4_addr& addr_, bool success_, time_point tp_);
+    bool push(const net::ipv6_addr& addr_, bool success_, time_point tp_);
+    bool push(const net::ip_addr_gen& addr_, bool success_, time_point tp_);
 };
 }
 

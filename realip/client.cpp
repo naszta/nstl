@@ -130,20 +130,23 @@ void client_group::recv()
                 continue;
             }
 
+            const auto sent_time = time_part(buffer);
+            const auto latency = std::chrono::system_clock::now() - sent_time;
+
             switch (buffer[msg_hdr_full_size])
             {
             case net::ipv4_size:
             {
                 net::ipv4_addr address;
                 std::memcpy(address.data(), buffer.data() + msg_hdr_full_size + 1, address.size());
-                _result(address);
+                _result(address, latency);
                 break;
             }
             case net::ipv6_size:
             {
                 net::ipv6_addr address;
                 std::memcpy(address.data(), buffer.data() + msg_hdr_full_size + 1, address.size());
-                _result(address);
+                _result(address, latency);
                 break;
             }
             default:

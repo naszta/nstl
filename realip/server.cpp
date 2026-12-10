@@ -49,7 +49,7 @@ namespace
 // target_ holds the validated request: keep its fixed header and random id, replace the rest with the response
 size_t create_response(std::span<char> target_, const net::ip_addr_gen& address)
 {
-    static_assert(required_space <= message_size, "Invalid response buffer");
+    static_assert(response_space <= message_size, "Invalid response buffer");
     const auto resp_payload = htonl(response_hdr_value);
     // change the fix part to response
     std::memcpy(target_.data(), &resp_payload, msg_hdr_fixed);
@@ -124,6 +124,8 @@ void server_group::recv()
             continue;
         }
 
+        const char ch_os = os_part(buffer);
+
         const auto resp_size = create_response(buffer, destination);
         if (resp_size == 0)
         {
@@ -141,7 +143,7 @@ void server_group::recv()
         }
         if (_saver)
         {
-            _saver->push(destination, success, time_part(buffer));
+            _saver->push(destination, success, time_part(buffer), ch_os);
         }
     }
 }

@@ -39,10 +39,10 @@ public:
     saver(const saver&) = delete;
     saver& operator=(const saver&) = delete;
 
-    bool push(const net::ipv4_addr& addr_, bool success_, time_point tp_);
-    bool push(const net::ipv6_addr& addr_, bool success_, time_point tp_);
-    bool push(const net::ip_addr_gen& addr_, bool success_, time_point tp_);
+    bool push(const net::ipv4_addr& addr_, bool success_, time_point tp_, char os_ch_);
+    bool push(const net::ipv6_addr& addr_, bool success_, time_point tp_, char os_ch_);
+    bool push(const net::ip_addr_gen& addr_, bool success_, time_point tp_, char os_ch_);
 };
-}
+} // namespace nstl::realip
 
 #endif

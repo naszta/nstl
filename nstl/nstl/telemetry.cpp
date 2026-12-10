@@ -18,7 +18,12 @@ struct ip_visitor
 
     bool operator()(const net::ipv4_addr& ip_)
     {
-        const auto payload = long_version();
+        const auto base_payload = long_version();
+        std::string payload;
+        payload.reserve(base_payload.size() + 2);
+        std::copy(base_payload.cbegin(), base_payload.cend(), std::back_inserter(payload));
+        payload.push_back(' ');
+        payload.push_back(os_char());
         retval = net::send_udp_packet(ip_, socket_port, payload);
         return true;
     }

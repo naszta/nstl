@@ -1,5 +1,7 @@
 #include "msg_tools.hpp"
 
+#include <nstl/version.hpp>
+
 #include <boost/endian/conversion.hpp>
 
 #include <cstring>
@@ -39,9 +41,12 @@ void msg_time(const std::span<char, msg_hdr_time> target_)
     std::memcpy(target_.data(), &value, msg_hdr_time);
 }
 
+void msg_os(char& tgt_) { tgt_ = os_char(); }
+
 msg_type msg_payload(const bool new_)
 {
-    static_assert(required_space <= message_size, "Invalid result buffer");
+    static_assert(request_space <= message_size, "Invalid request result buffer");
+    static_assert(response_space <= message_size, "Invalid response result buffer");
 
     const auto hdr_payload = boost::endian::native_to_big(request_hdr_value);
 
@@ -52,6 +57,7 @@ msg_type msg_payload(const bool new_)
     {
         msg_random(std::span<char, msg_hdr_random>{ retval.data() + msg_hdr_fixed, msg_hdr_random });
         msg_time(std::span<char, msg_hdr_time>{ retval.data() + msg_hdr_fixed + msg_hdr_random, msg_hdr_time });
+        msg_os(retval[msg_hdr_full_size]);
     }
     return retval;
 }
@@ -68,5 +74,12 @@ time_point time_part(std::span<const char> src_)
     std::int64_t mono_time = 0;
     std::memcpy(&mono_time, src_.data() + msg_hdr_fixed + msg_hdr_random, msg_hdr_time);
     return time_point{ std::chrono::nanoseconds{ boost::endian::big_to_native(mono_time) } };
+}
+
+char os_part(std::span<const char> src_)
+{
+    NSTL2_THROW_EXCEPTION_IF(src_.size() < msg_hdr_full_size + 1,
+                             "message size must be at least " << msg_hdr_full_size + 1);
+    return src_[msg_hdr_full_size];
 }
 } // namespace nstl::realip

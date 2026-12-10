@@ -14,7 +14,7 @@ constexpr std::uint16_t socket_port = 4096;
 
 struct ip_visitor
 {
-    bool retval{false};
+    bool retval{ false };
 
     bool operator()(const net::ipv4_addr& ip_)
     {
@@ -24,23 +24,30 @@ struct ip_visitor
     }
     bool operator()(const net::ipv6_addr&) { return false; }
 };
-}
+} // namespace
 
 bool send_telemetry()
 {
-    const auto ipaddrs = net::ips_name_libc(target_fqdn, net::IpClass::Ipv4);
-    if (!ipaddrs.has_value())
+    try
+    {
+        const auto ipaddrs = net::ips_name_libc(target_fqdn, net::IpClass::Ipv4);
+        if (!ipaddrs.has_value())
+        {
+            return false;
+        }
+
+        ip_visitor visitor;
+
+        if (std::ranges::find_if(ipaddrs.value(), [&visitor](const net::ip_addr_gen& ip_)
+                                 { return std::visit(visitor, ip_); }) == ipaddrs->end())
+        {
+            return false;
+        }
+        return visitor.retval;
+    }
+    catch (const std::exception&)
     {
         return false;
     }
-
-    ip_visitor visitor;
-
-    if (std::ranges::find_if(ipaddrs.value(), [&visitor](const net::ip_addr_gen& ip_)
-                             { return std::visit(visitor, ip_); }) == ipaddrs->end())
-    {
-        return false;
-    }
-    return visitor.retval;
 }
 } // namespace nstl

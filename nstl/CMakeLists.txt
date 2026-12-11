@@ -46,6 +46,7 @@ SET(nstllibHdrs
   nstl/secure_string.hpp
   nstl/signal_barrier.hpp
   nstl/socket.hpp
+  nstl/spf_tools.hpp
   nstl/string.hpp
   nstl/temp_dir.hpp
   nstl/unlock_guard.hpp
@@ -74,6 +75,7 @@ SET(nstllibSrcs
   nstl/ping.cpp
   nstl/signal_barrier_common.cpp
   nstl/socket.cpp
+  nstl/spf_tools.cpp
   nstl/temp_dir.cpp
 )
 

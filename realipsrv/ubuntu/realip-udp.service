@@ -7,7 +7,7 @@ After=network-online.target nftables.service
 [Service]
 StartLimitInterval=5
 StartLimitBurst=10
-ExecStart=/usr/local/bin/realipsrv "-c" "/etc/realipsrv.json" "-l" "/var/log/realipsrv.log"
+ExecStart=/usr/local/bin/realipsrv "-c" "/etc/realipsrv.json" "-l" "/var/log/realipsrv/realipsrv.log"
 WorkingDirectory=/var/log
 Restart=always
 RestartSec=120

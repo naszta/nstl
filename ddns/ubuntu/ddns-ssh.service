@@ -5,9 +5,13 @@ Wants=network-online.target
 After=network-online.target nftables.service
 
 [Service]
+User=nstlddns
+Group=nstlddns
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
 StartLimitInterval=5
 StartLimitBurst=10
-ExecStart=/usr/local/bin/nstlddns "-c" "/etc/nstl.ddns.json" "-l" "/var/log/nstlddns.log"
+ExecStart=/usr/local/bin/nstlddns "-c" "/etc/nstl.ddns.json" "-l" "/var/log/nstlddns/nstlddns.log"
 WorkingDirectory=/var/log
 Restart=always
 RestartSec=120

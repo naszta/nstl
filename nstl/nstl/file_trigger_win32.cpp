@@ -3,7 +3,6 @@
 #include "handle_raii.hpp"
 #include "logging.hpp"
 
-#define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 
 #include <array>

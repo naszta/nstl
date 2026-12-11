@@ -30,3 +30,7 @@ TEST(Telemetry, BasicTest)
     GTEST_SKIP();
 #endif
 }
+
+#if defined(_WIN32) && !defined(WIN32_LEAN_AND_MEAN)
+static_assert(false, "WIN32_LEAN_AND_MEAN should be defined");
+#endif

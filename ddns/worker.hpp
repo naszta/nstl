@@ -19,6 +19,8 @@ struct dns_config;
 
 namespace nstl::ddns
 {
+using time_point = std::chrono::steady_clock::time_point;
+
 using ip_addresses = boost::container::flat_set<std::string, std::less<>>;
 
 using rule_applier =
@@ -35,11 +37,12 @@ class worker
     };
     struct names_item
     {
-        void check_item(const std::string& name_, const config& cfg_,
-                        const rule_applier& apply_, observer_ptr<const net::dns_config> dns_cfg_ = nullptr);
+        bool check_item(const std::string& name_, const config& cfg_, const rule_applier& apply_,
+                        observer_ptr<const net::dns_config> dns_cfg_ = nullptr, bool expired_ = false);
         ip_addresses addresses;
         ip_addresses other;
         State state{ State::Pending };
+        time_point last_apply;
     };
     using named_addresses = tbb::concurrent_hash_map<std::string, names_item>;
 

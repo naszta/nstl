@@ -71,8 +71,8 @@ worker::worker(configs configs_, custom_dns cdns_, rule_applier applier_)
 
 worker::~worker() { this->stop(); }
 
-void worker::names_item::check_item(const std::string& name_, const config& cfg_, const rule_applier& apply_,
-                                    observer_ptr<const net::dns_config> dns_cfg_)
+bool worker::names_item::check_item(const std::string& name_, const config& cfg_, const rule_applier& apply_,
+                                    observer_ptr<const net::dns_config> dns_cfg_, const bool expired_)
 {
     try
     {
@@ -92,14 +92,14 @@ void worker::names_item::check_item(const std::string& name_, const config& cfg_
     {
         state = State::Pending;
         NSTL_ERROR("DDNS failed to process: " << exc.what());
-        return;
+        return false;
     }
 
-    const bool has_change = other != addresses;
+    const bool has_change = expired_ || other != addresses;
     if (!has_change && state == State::Ready)
     {
         NSTL_DEBUG(name_ << ": addresses has't been changed [" << range_print(addresses, ", ") << "]");
-        return;
+        return false;
     }
     if (has_change)
     {
@@ -107,22 +107,28 @@ void worker::names_item::check_item(const std::string& name_, const config& cfg_
         other.swap(addresses);
     }
     NSTL_INFO(name_ << ": addresses updated from [" << range_print(other, ", ") << "] to ["
-                    << range_print(addresses, ", ") << "]");
+                    << range_print(addresses, ", ") << "]" << (expired_ ? " expired" : ""));
     if (apply_(name_, cfg_.table, addresses))
     {
         state = State::Ready;
+        last_apply = std::chrono::steady_clock::now();
+        return true;
     }
+    return false;
 }
 
 void worker::_check_items()
 {
+    const auto now = std::chrono::steady_clock::now();
     for (const auto& [name, config] : _configs)
     {
         if (config.enabled)
         {
             named_addresses::accessor accessor;
             _cache.insert(accessor, name);
-            accessor->second.check_item(name, config, _applier, _cfg);
+            const bool expired =
+                std::chrono::milliseconds::zero() < config.period && config.period < now - accessor->second.last_apply;
+            accessor->second.check_item(name, config, _applier, _cfg, expired);
         }
     }
 }

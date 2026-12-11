@@ -3,8 +3,7 @@
 - Create non login user:
 
 ```sh
-sudo useradd -M netonly
-sudo usermod -L netonly
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin netonly
 ```
 
 - Installing the current module:

@@ -122,6 +122,12 @@ config::config(const nlohmann::json& src_)
         NSTL2_THROW_EXCEPTION_IF(!eitr->is_boolean(), "enabled expected to be boolean");
         this->enabled = eitr->get<bool>();
     }
+    // period
+    if (const auto pitr = src_.find("period"); pitr != src_.end())
+    {
+        NSTL2_THROW_EXCEPTION_IF(!pitr->is_number_integer(), "period expected to be integer");
+        this->period = std::chrono::milliseconds{ pitr->get<nlohmann::json::number_integer_t>() };
+    }
 }
 
 void config::reset()

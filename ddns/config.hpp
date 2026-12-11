@@ -35,6 +35,7 @@ struct config
     ddns_names_t ddns_names;
     std::uint8_t range{ 0 };
     std::variant<std::monostate, net::ipv4_addr, net::ipv6_addr> mask;
+    std::chrono::milliseconds period{ std::chrono::milliseconds::zero() };
 };
 
 using configs = boost::container::flat_map<std::string, config, std::less<>>;

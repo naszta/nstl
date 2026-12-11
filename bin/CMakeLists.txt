@@ -13,6 +13,10 @@ set_target_properties(multi_runner PROPERTIES
   POSITION_INDEPENDENT_CODE ON
 )
 
+if(WIN32)
+  target_compile_definitions(multi_runner PRIVATE WIN32_LEAN_AND_MEAN)
+endif()
+
 TARGET_LINK_LIBRARIES(multi_runner nstllib)
 
 install(TARGETS multi_runner DESTINATION bin)

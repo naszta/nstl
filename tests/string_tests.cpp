@@ -143,3 +143,10 @@ TEST(String, iequal)
     EXPECT_FALSE(nstl::iequal(left.substr(0, right.size()), right));
     EXPECT_TRUE(nstl::iequal(left.substr(left.size() - right.size(), right.size()), right));
 }
+
+
+TEST(String, EarlyExit)
+{
+    const std::string_view source{ "one,two,three" };
+    EXPECT_EQ(nstl::split_view_func(source, ',', [](const std::string_view val_) { return val_ != "two"; }), 1U);
+}

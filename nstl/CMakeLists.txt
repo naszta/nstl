@@ -24,6 +24,7 @@ SET(nstllibHdrs
   nstl/env_var_raii.hpp
   nstl/exception.hpp
   nstl/file_trigger.hpp
+  nstl/fix_parser.hpp
   nstl/global_init.hpp
   nstl/handle_raii.hpp
   nstl/http_client.hpp
@@ -64,6 +65,7 @@ SET(nstllibSrcs
   nstl/dns_tools.cpp
   nstl/env_var_raii.cpp
   nstl/exception.cpp
+  nstl/fix_parser.cpp
   nstl/global_init.cpp
   nstl/handle_raii.cpp
   nstl/http_client.cpp

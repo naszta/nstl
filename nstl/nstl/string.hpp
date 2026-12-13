@@ -26,11 +26,12 @@ template <class CharT> bool is_space_ch(const CharT ch_)
 
 template <class CharT, class TraitsT, class FuncT>
     requires std::invocable<FuncT, std::basic_string_view<CharT, TraitsT>>
-size_t split_view_func(const std::basic_string_view<CharT, TraitsT> view_, const CharT delim_, FuncT func,
+size_t split_view_func(const std::basic_string_view<CharT, TraitsT> view_, const CharT delim_, FuncT func_,
                        const bool skip_empty_ = true)
 {
     using str_view = typename std::basic_string_view<CharT, TraitsT>;
     using size_type = typename str_view::size_type;
+    constexpr bool is_bool_return = std::is_same_v<bool, decltype(func_(str_view{}))>;
 
     size_type prev = 0;
     size_t retval = 0;
@@ -42,7 +43,17 @@ size_t split_view_func(const std::basic_string_view<CharT, TraitsT> view_, const
         {
             continue;
         }
-        func(item);
+        if constexpr (is_bool_return)
+        {
+            if (!func_(item))
+            {
+                return retval;
+            }
+        }
+        else
+        {
+            func_(item);
+        }
         ++retval;
     }
 
@@ -51,7 +62,17 @@ size_t split_view_func(const std::basic_string_view<CharT, TraitsT> view_, const
     {
         return retval;
     }
-    func(item);
+    if constexpr (is_bool_return)
+    {
+        if (!func_(item))
+        {
+            return retval;
+        }
+    }
+    else
+    {
+        func_(item);
+    }
     ++retval;
     return retval;
 }

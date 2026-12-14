@@ -91,13 +91,11 @@ HashValue hash_file(const std::filesystem::path& path_, const HashType type_, co
     return hash_file_impl(path_, type_, buffer.data(), static_cast<unsigned int>(buffer.size()));
 }
 
-#ifdef __cpp_lib_span
 HashValue hash_file(const std::filesystem::path& path_, const std::span<char>& buffer_, const HashType type_)
 {
     NSTL2_THROW_EXCEPTION_IF(buffer_.empty(), "Span is empty!");
     return hash_file_impl(path_, type_, buffer_.data(), static_cast<unsigned int>(buffer_.size()));
 }
-#endif
 
 namespace
 {

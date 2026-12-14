@@ -3,11 +3,9 @@
 
 #include <nstl/exception.hpp>
 
+#include <span>
 #include <streambuf>
 #include <string_view>
-#ifdef __cpp_lib_span
-#include <span>
-#endif
 
 namespace nstl
 {
@@ -33,12 +31,10 @@ public:
 
     explicit basic_ro_buffer(const view_type strview) : basic_ro_buffer{ strview.data(), strview.size() } {}
 
-#ifdef __cpp_lib_span
     template <std::size_t extent = std::dynamic_extent>
     explicit basic_ro_buffer(const std::span<CharT, extent>& value) : basic_ro_buffer{ value.data(), value.size() }
     {
     }
-#endif
 
     size_t readBytes() const { return static_cast<size_t>(this->gptr() - this->eback()); }
 

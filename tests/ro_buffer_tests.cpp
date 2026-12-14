@@ -1,8 +1,3 @@
-// <span> must be included before nstl/ro_buffer.hpp: that header only defines its span constructor
-// when __cpp_lib_span is already visible, and feature-test macros only become defined once a header
-// that provides them has actually been included.
-#include <span>
-
 #include <nstl/ro_buffer.hpp>
 #include <nstl/compiler.hpp>
 
@@ -12,6 +7,7 @@
 #include <chrono>
 #include <istream>
 #include <ostream>
+#include <span>
 #include <string_view>
 
 #ifdef NSTL_USING_HH_DATE
@@ -115,14 +111,12 @@ TEST(RoBuffer, PutbackIsRejected)
     EXPECT_TRUE(stream.fail());
 }
 
-#ifdef __cpp_lib_span
 TEST(RoBuffer, SpanConstructor)
 {
     std::array<char, 6> raw{ '1', '2', '3', '4', '5', '6' };
     nstl::ro_buffer buffer{ std::span{ raw } };
     EXPECT_EQ(buffer.content(), std::string_view{ "123456" });
 }
-#endif
 
 TEST(RoBuffer, Swap)
 {

@@ -91,7 +91,6 @@ TEST(HashTest, FileTest)
     EXPECT_EQ(readable, readable2);
 }
 
-#ifdef __cpp_lib_span
 TEST(HashTest, FileTestSpanBuffer)
 {
     const auto test_file = test_data_path() / "IMG_9999.jpeg";
@@ -106,7 +105,6 @@ TEST(HashTest, FileTestSpanBufferEmptyThrows)
     const auto test_file = test_data_path() / "IMG_9999.jpeg";
     EXPECT_THROW(nstl::hash_file(test_file, std::span<char>{}, nstl::HashType::SHA256), std::exception);
 }
-#endif
 
 TEST(HashTest, FileTestEmptyPathThrows) { EXPECT_THROW(nstl::hash_file(fs::path{}), std::exception); }
 

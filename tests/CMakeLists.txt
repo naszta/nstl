@@ -42,7 +42,7 @@ ADD_EXECUTABLE(nstltest ${nstltestSrcs})
 TARGET_LINK_LIBRARIES(nstltest realiplib ntfylib GTest::gtest Boost::headers Boost::uuid Boost::program_options nlohmann_json::nlohmann_json)
 
 if(WIN32)
-  target_compile_definitions(nstltest PRIVATE WIN32_LEAN_AND_MEAN)
+  target_compile_definitions(nstltest PRIVATE WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS=1)
 endif()
 
 include(GoogleTest)

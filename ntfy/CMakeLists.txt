@@ -13,3 +13,7 @@ add_library(ntfylib ${ntfylibSrcs} ${ntfylibHdrs})
 target_compile_features(ntfylib PUBLIC cxx_std_20)
 target_include_directories(ntfylib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ntfylib PUBLIC nstlddnslib nlohmann_json::nlohmann_json)
+
+if(WIN32)
+  target_compile_definitions(ntfylib PRIVATE WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS=1)
+endif()

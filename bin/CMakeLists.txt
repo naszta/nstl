@@ -14,7 +14,7 @@ set_target_properties(multi_runner PROPERTIES
 )
 
 if(WIN32)
-  target_compile_definitions(multi_runner PRIVATE WIN32_LEAN_AND_MEAN)
+  target_compile_definitions(multi_runner PRIVATE WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS=1)
 endif()
 
 TARGET_LINK_LIBRARIES(multi_runner nstllib)

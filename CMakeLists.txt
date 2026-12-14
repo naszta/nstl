@@ -20,18 +20,14 @@ include(cmake/IncludeJson.cmake)
 
 if (MSVC)
   add_compile_options(/W4 /WX /Zc:__cplusplus)
-  add_compile_definitions(_CRT_SECURE_NO_WARNINGS=1 NOMINMAX _WIN32_WINNT=0x0603 NTDDI_VERSION=NTDDI_WINBLUE)
-else(MSVC)
+  add_compile_definitions(NOMINMAX _WIN32_WINNT=0x0603 NTDDI_VERSION=NTDDI_WINBLUE)
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  add_compile_options(-Wall -Wextra -Wpedantic -Werror -Wmisleading-indentation -Wswitch-default -Wswitch-enum -Wold-style-cast -fstack-protector-strong -ftrivial-auto-var-init=zero -fPIE -pie -Wl,-z,now -Wl,-z,relro -fstack-clash-protection -fcf-protection=full)
+  add_compile_definitions(_FORTIFY_SOURCE=3 _GLIBCXX_ASSERTIONS)
+else()
   add_compile_options(-Wall -Wextra -Wpedantic -Werror -Wmisleading-indentation -Wswitch-default -Wswitch-enum -Wold-style-cast -fstack-protector-strong)
-  add_compile_definitions(_FORTIFY_SOURCE=2)
-endif(MSVC)
-add_compile_definitions(
-  $<$<CONFIG:RELEASE>:NDEBUG>
-)
-
-INCLUDE_DIRECTORIES(
-  ${CMAKE_CURRENT_BINARY_DIR}
-)
+endif()
+add_compile_definitions($<$<CONFIG:RELEASE>:NDEBUG>)
 
 enable_testing()
 

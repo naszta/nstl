@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <chrono>
 #include <memory>
 
@@ -26,8 +27,8 @@ template <typename Target> std::unique_ptr<nstl::net::Ping> make_ping(const Targ
 
 TEST(Ping, LocalhostIpv4)
 {
-    const auto ping =
-        make_ping(nstl::net::ip_addr_gen{ nstl::net::ipv4_addr{ nstl::net::ipv4_addr::raw{ 127, 0, 0, 1 } } });
+    constexpr std::array<std::uint8_t, nstl::net::ipv4_size> raw_ip{ 127, 0, 0, 1 };
+    const auto ping = make_ping(nstl::net::ip_addr_gen{ nstl::net::ipv4_addr{ raw_ip } });
     if (!ping)
     {
         GTEST_SKIP() << "ICMP sockets are not permitted";
@@ -49,8 +50,8 @@ TEST(Ping, LocalhostByName)
 TEST(Ping, UnreachableTimesOut)
 {
     // TEST-NET-1, RFC 5737: never answers
-    const auto ping =
-        make_ping(nstl::net::ip_addr_gen{ nstl::net::ipv4_addr{ nstl::net::ipv4_addr::raw{ 192, 0, 2, 1 } } });
+    constexpr std::array<std::uint8_t, nstl::net::ipv4_size> raw_ip{ 192, 0, 2, 1 };
+    const auto ping = make_ping(nstl::net::ip_addr_gen{ nstl::net::ipv4_addr{ raw_ip } });
     if (!ping)
     {
         GTEST_SKIP() << "ICMP sockets are not permitted";

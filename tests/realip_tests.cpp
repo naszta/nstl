@@ -19,34 +19,6 @@ namespace
 {
 constexpr std::string_view target_host{ "localhost" };
 
-struct ip4_visitor
-{
-    const nstl::net::ipv4_addr& address;
-    bool operator()(const nstl::net::ipv4_addr& ip_) const { return address == ip_; }
-    bool operator()(const nstl::net::ipv6_addr&) const { return false; }
-};
-
-struct ip6_visitor
-{
-    const nstl::net::ipv6_addr& address;
-    bool operator()(const nstl::net::ipv4_addr&) const { return false; }
-    bool operator()(const nstl::net::ipv6_addr& ip_) const { return address == ip_; }
-};
-
-bool contains(const std::vector<nstl::net::ip_addr_gen>& ips_, const nstl::net::ipv4_addr& ip_)
-{
-    const ip4_visitor visitor{ .address = ip_ };
-    return std::ranges::find_if(ips_, [&visitor](const nstl::net::ip_addr_gen& gen_)
-                                { return std::visit(visitor, gen_); }) != ips_.end();
-}
-
-bool contains(const std::vector<nstl::net::ip_addr_gen>& ips_, const nstl::net::ipv6_addr& ip_)
-{
-    const ip6_visitor visitor{ .address = ip_ };
-    return std::ranges::find_if(ips_, [&visitor](const nstl::net::ip_addr_gen& gen_)
-                                { return std::visit(visitor, gen_); }) != ips_.end();
-}
-
 class test_results
 {
     std::mutex _lock;
@@ -60,7 +32,7 @@ public:
     void operator()(const nstl::net::ipv4_addr& ip_)
     {
         std::unique_lock ul{ _lock };
-        if (contains(_ips, ip_))
+        if (nstl::net::contains(_ips, ip_))
         {
             _received = true;
             ul.unlock();
@@ -70,7 +42,7 @@ public:
     void operator()(const nstl::net::ipv6_addr& ip_)
     {
         std::unique_lock ul{ _lock };
-        if (contains(_ips, ip_))
+        if (nstl::net::contains(_ips, ip_))
         {
             _received = true;
             ul.unlock();

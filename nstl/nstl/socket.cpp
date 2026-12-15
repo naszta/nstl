@@ -219,9 +219,7 @@ bool socket::sendto(const ipv4_addr& ip_, const std::uint16_t port_, const std::
     }
     sockaddr_in destination;
     std::memset(&destination, 0, sizeof(sockaddr_in));
-    destination.sin_family = AF_INET;
-    destination.sin_port = htons(port_);
-    std::memcpy(&destination.sin_addr, ip_.data(), ip_.size());
+    ip_.dump(&destination, port_);
     return 0 <= ::sendto(_fd, data_.data(), static_cast<addr_len_t>(data_.size()), 0,
                          reinterpret_cast<sockaddr*>(&destination), static_cast<addr_len_t>(sizeof(sockaddr_in)));
 }
@@ -236,9 +234,7 @@ bool socket::sendto(const ipv6_addr& ip_, const std::uint16_t port_, const std::
     }
     sockaddr_in6 destination;
     std::memset(&destination, 0, sizeof(sockaddr_in6));
-    destination.sin6_family = AF_INET6;
-    destination.sin6_port = htons(port_);
-    std::memcpy(&destination.sin6_addr, ip_.data(), ip_.size());
+    ip_.dump(&destination, port_);
     return 0 <= ::sendto(_fd, data_.data(), static_cast<addr_len_t>(data_.size()), 0,
                          reinterpret_cast<sockaddr*>(&destination), static_cast<addr_len_t>(sizeof(sockaddr_in6)));
 }
@@ -283,31 +279,6 @@ bool is_socket_broken(const int code_)
 #else
     return code_ == EBADF || code_ == ENOTSOCK;
 #endif
-}
-
-bool copy_address(const sockaddr_storage& source_, ip_addr_gen& sip_, std::uint16_t& sport_)
-{
-    switch (source_.ss_family)
-    {
-    case AF_INET:
-    {
-        const auto ptr = reinterpret_cast<const sockaddr_in*>(&source_);
-        auto& target = sip_.emplace<ipv4_addr>();
-        sport_ = ntohs(ptr->sin_port);
-        std::memcpy(target.data(), &ptr->sin_addr, target.size());
-        return true;
-    }
-    case AF_INET6:
-    {
-        const auto ptr = reinterpret_cast<const sockaddr_in6*>(&source_);
-        auto& target = sip_.emplace<ipv6_addr>();
-        sport_ = ntohs(ptr->sin6_port);
-        std::memcpy(target.data(), &ptr->sin6_addr, target.size());
-        return true;
-    }
-    default:
-        return false;
-    }
 }
 } // namespace
 

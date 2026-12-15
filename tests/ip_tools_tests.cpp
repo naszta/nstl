@@ -24,6 +24,19 @@ TEST(IpTools, Masking)
     ASSERT_TRUE(range_opt_ip_only.has_value());
     EXPECT_EQ(range_opt_ip_only->ip, test_ip_pass);
     EXPECT_EQ(range_opt_ip_only->mask, long_test);
+
+
+    const auto special_mask_1 = nstl::net::parse_ip4_range("192.168.1.0/28");
+    const auto special_mask_2 = nstl::net::parse_ip4_range("192.168.1.16/28");
+    ASSERT_TRUE(special_mask_1.has_value());
+    const auto test_ip_low = nstl::net::parse_ip4_address("192.168.1.1");
+    ASSERT_TRUE(test_ip_low.has_value());
+    const auto test_ip_high = nstl::net::parse_ip4_address("192.168.1.17");
+    ASSERT_TRUE(test_ip_high.has_value());
+    EXPECT_TRUE(special_mask_1->contains(test_ip_low.value()));
+    EXPECT_FALSE(special_mask_1->contains(test_ip_high.value()));
+    EXPECT_FALSE(special_mask_2->contains(test_ip_low.value()));
+    EXPECT_TRUE(special_mask_2->contains(test_ip_high.value()));
 }
 
 TEST(IpTools, BasicCheck)
@@ -32,15 +45,15 @@ TEST(IpTools, BasicCheck)
         const auto address_v6 = nstl::net::parse_ip_address("2606:4700::6812:1c07");
         const auto ipv6ptr = std::get_if<nstl::net::ipv6_addr>(&address_v6);
         ASSERT_NE(ipv6ptr, nullptr);
-        EXPECT_EQ(nstl::net::to_string(*ipv6ptr), "2606:4700::6812:1c07");
-        const auto ipv4 = nstl::net::is_ipv4(*ipv6ptr);
+        EXPECT_EQ(ipv6ptr->to_string(), "2606:4700::6812:1c07");
+        const auto ipv4 = ipv6ptr->is_ipv4();
         EXPECT_FALSE(ipv4.has_value());
     }
     {
         const auto address_v4 = nstl::net::parse_ip_address("192.168.1.254");
         const auto ipv4ptr = std::get_if<nstl::net::ipv4_addr>(&address_v4);
         ASSERT_NE(ipv4ptr, nullptr);
-        EXPECT_EQ(nstl::net::to_string(*ipv4ptr), "192.168.1.254");
+        EXPECT_EQ(ipv4ptr->to_string(), "192.168.1.254");
     }
     {
         const auto tricky = nstl::net::parse_ip_address("0::ffff:0101:0101");
@@ -48,9 +61,9 @@ TEST(IpTools, BasicCheck)
         const auto trickyptr6 = std::get_if<nstl::net::ipv6_addr>(&tricky);
         EXPECT_EQ(trickyptr4, nullptr);
         ASSERT_NE(trickyptr6, nullptr);
-        const auto ip4val = nstl::net::is_ipv4(*trickyptr6);
+        const auto ip4val = trickyptr6->is_ipv4();
         ASSERT_TRUE(ip4val.has_value());
-        EXPECT_EQ(nstl::net::to_string(*ip4val), "1.1.1.1");
-        EXPECT_EQ(nstl::net::to_string(*trickyptr6), "::ffff:1.1.1.1");
+        EXPECT_EQ(ip4val->to_string(), "1.1.1.1");
+        EXPECT_EQ(trickyptr6->to_string(), "::ffff:1.1.1.1");
     }
 }

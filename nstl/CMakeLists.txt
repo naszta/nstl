@@ -50,6 +50,7 @@ SET(nstllibHdrs
   nstl/temp_dir.hpp
   nstl/unlock_guard.hpp
   nstl/vector.hpp
+  nstl/version.hpp
 )
 
 SET(nstllibSrcs
@@ -160,4 +161,4 @@ endif()
 
 target_link_libraries(nstllib PRIVATE ${nstllib_private_dependencies} PUBLIC ${nstllib_public_dependencies})
 
-set_target_properties(nstllib PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+set_target_properties(nstllib PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)

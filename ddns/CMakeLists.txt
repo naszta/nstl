@@ -13,10 +13,16 @@ SET(ddnsSrcs
 add_library(nstlddnslib STATIC ${ddnsSrcs} ${ddnsHdrs})
 target_compile_features(nstlddnslib PUBLIC cxx_std_20)
 target_include_directories(nstlddnslib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+set_target_properties(nstlddnslib PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+
 
 add_executable(nstlddns main.cpp)
 
 target_compile_features(nstlddns PUBLIC cxx_std_20)
+
+if(WIN32)
+  target_compile_definitions(nstlddns PRIVATE WIN32_LEAN_AND_MEAN)
+endif()
 
 set_target_properties(nstlddns PROPERTIES
   VERSION ${nstlroot_VERSION}

@@ -400,7 +400,7 @@ std::optional<svcb_param> convert_param(const DNS_SVCB_PARAM& param_)
     }
     case svcb::ipv6_hint:
     {
-        std::vector<std::array<std::uint8_t, 16>> ipv6s;
+        std::vector<ipv6_addr> ipv6s;
         ipv6s.reserve(param_.pIpv6Hints->cIps);
         for (WORD idx = 0; idx < param_.pIpv6Hints->cIps; ++idx)
         {
@@ -488,7 +488,7 @@ enum class Ipv6Classes
 
 Ipv6Classes classify(const in6_addr& a)
 {
-    static constexpr ipv6_addr loopback{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 };
+    static constexpr ipv6_addr loopback{ ipv6_addr::raw{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 } };
     const unsigned char* b = a.s6_addr;
     if (std::memcmp(b, loopback.data(), loopback.size()) == 0)
     {

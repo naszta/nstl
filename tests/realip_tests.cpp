@@ -19,37 +19,32 @@ namespace
 {
 constexpr std::string_view target_host{ "localhost" };
 
-template <size_t base_size>
-struct size_visitor
+struct ip4_visitor
 {
-    const nstl::net::ip_addr_base<base_size>& address;
+    const nstl::net::ipv4_addr& address;
+    bool operator()(const nstl::net::ipv4_addr& ip_) const { return address == ip_; }
+    bool operator()(const nstl::net::ipv6_addr&) const { return false; }
+};
 
-    template <size_t ip_size>
-    bool operator()(const nstl::net::ip_addr_base<ip_size>& ip_) const
-    {
-        if constexpr (base_size == ip_size)
-        {
-            return address == ip_;
-        }
-        else
-        {
-            return false;
-        }
-    }
+struct ip6_visitor
+{
+    const nstl::net::ipv6_addr& address;
+    bool operator()(const nstl::net::ipv4_addr&) const { return false; }
+    bool operator()(const nstl::net::ipv6_addr& ip_) const { return address == ip_; }
 };
 
 bool contains(const std::vector<nstl::net::ip_addr_gen>& ips_, const nstl::net::ipv4_addr& ip_)
 {
-    const size_visitor visitor{ .address = ip_ };
-    return std::ranges::find_if(ips_, [&visitor](const nstl::net::ip_addr_gen& src_)
-                                { return std::visit(visitor, src_); }) != ips_.end();
+    const ip4_visitor visitor{ .address = ip_ };
+    return std::ranges::find_if(ips_, [&visitor](const nstl::net::ip_addr_gen& gen_)
+                                { return std::visit(visitor, gen_); }) != ips_.end();
 }
 
 bool contains(const std::vector<nstl::net::ip_addr_gen>& ips_, const nstl::net::ipv6_addr& ip_)
 {
-    const size_visitor visitor{ .address = ip_ };
-    return std::ranges::find_if(ips_, [&visitor](const nstl::net::ip_addr_gen& src_)
-                                { return std::visit(visitor, src_); }) != ips_.end();
+    const ip6_visitor visitor{ .address = ip_ };
+    return std::ranges::find_if(ips_, [&visitor](const nstl::net::ip_addr_gen& gen_)
+                                { return std::visit(visitor, gen_); }) != ips_.end();
 }
 
 class test_results
@@ -170,7 +165,7 @@ TEST(RealIp, RealClientTest)
     nstl::realip::client client{ udp_server, server_port,
         [collector](const nstl::net::ip_addr_gen& ip_, std::chrono::nanoseconds /* latency_ */)
         {
-            const auto ipstr = nstl::net::to_string(ip_);
+            const auto ipstr = nstl::net::gen_to_string(ip_);
             collector->result_arrived();
             NSTL_INFO("Real IP is: " << ipstr);
         },

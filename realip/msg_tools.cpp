@@ -1,5 +1,6 @@
 #include "msg_tools.hpp"
 
+#include <nstl/exception.hpp>
 #include <nstl/version.hpp>
 
 #include <boost/endian/conversion.hpp>

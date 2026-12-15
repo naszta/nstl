@@ -100,13 +100,13 @@ config::config(const nlohmann::json& src_)
         switch (this->ip_class)
         {
         case net::IpClass::Ipv4:
-            NSTL2_THROW_EXCEPTION_IF(net::ipv4_size * net::bytes_in_bits < mask_val,
+            NSTL2_THROW_EXCEPTION_IF(net::ipv4_size * net::bits_in_byte < mask_val,
                                      mask_val << " is not valid mask for IPv4");
             this->range = static_cast<std::uint8_t>(mask_val);
             this->mask = net::create_ipv4_mask(this->range);
             break;
         case net::IpClass::Ipv6:
-            NSTL2_THROW_EXCEPTION_IF(net::ipv6_size * net::bytes_in_bits < mask_val,
+            NSTL2_THROW_EXCEPTION_IF(net::ipv6_size * net::bits_in_byte < mask_val,
                                      mask_val << " is not valid mask for IPv6");
             this->range = static_cast<std::uint8_t>(mask_val);
             this->mask = net::create_ipv6_mask(this->range);
@@ -208,39 +208,51 @@ namespace
 {
 struct ip_visitor
 {
-    std::uint8_t range{0};
+    std::uint8_t range{ 0 };
 
     // mo mask
-    template <size_t ip_size>
-    std::string operator()(const net::ip_addr_base<ip_size>& ip_, const std::monostate&) const
+    std::string operator()(const net::ipv4_addr& ip_, const std::monostate&) const
     {
-        return net::to_string(ip_);
+        return ip_.to_string();
     }
-    // proper mask
-    template <size_t ip_size>
-    std::string operator()(const net::ip_addr_base<ip_size>& ip_, const net::ip_addr_base<ip_size>& mask_) const
+    std::string operator()(const net::ipv6_addr& ip_, const std::monostate&) const
     {
-        net::ip_addr_base<ip_size> result;
-        net::and_arrays(ip_, mask_, result);
+        return ip_.to_string();
+    }
+
+    // proper mask
+    std::string operator()(const net::ipv4_addr& ip_, const net::ipv4_addr& mask_) const
+    {
+        const auto result = ip_ & mask_;
         std::ostringstream oss;
-        net::to_stream(oss, result);
+        result.to_stream(oss);
         oss << '/' << static_cast<int>(this->range);
         return oss.str();
     }
-    // we have a bug
-    template <size_t ip_size_a, size_t ip_size_b>
-    std::enable_if_t<ip_size_a != ip_size_b, std::string>
-        operator()(const net::ip_addr_base<ip_size_a>&, const net::ip_addr_base<ip_size_b>&) const
+    std::string operator()(const net::ipv6_addr& ip_, const net::ipv6_addr& mask_) const
     {
-        NSTL2_THROW_EXCEPTION("IP mask (size: " << ip_size_b << ") cannot be applied on IP address (size: "
-                                                << ip_size_a << "): we have a bug");
+        const auto result = ip_ & mask_;
+        std::ostringstream oss;
+        result.to_stream(oss);
+        oss << '/' << static_cast<int>(this->range);
+        return oss.str();
+    }
+
+    // we have a bug
+    std::string operator()(const net::ipv6_addr&, const net::ipv4_addr&) const
+    {
+        NSTL2_THROW_EXCEPTION("We have a bug");
+    }
+    std::string operator()(const net::ipv4_addr&, const net::ipv6_addr&) const
+    {
+        NSTL2_THROW_EXCEPTION("We have a bug");
     }
 };
 } // namespace
 
 std::string config::apply_mask(const net::ip_addr_gen& ip_) const
 {
-    return std::visit(ip_visitor{.range = this->range}, ip_, this->mask);
+    return std::visit(ip_visitor{ .range = this->range }, ip_, this->mask);
 }
 
 } // namespace nstl::ddns

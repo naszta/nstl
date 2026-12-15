@@ -141,11 +141,11 @@ void print_ips(const std::vector<nstl::net::ip_addr_gen>& ips_, std::ostringstre
 {
     auto itr = ips_.cbegin();
     oss_ << '[';
-    nstl::net::to_stream(oss_, *itr);
+    oss_ << *itr;
     while (++itr != ips_.cend())
     {
         oss_ << ", ";
-        nstl::net::to_stream(oss_, *itr);
+        oss_ << *itr;
     }
     oss_ << ']';
 }

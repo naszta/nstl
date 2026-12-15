@@ -27,7 +27,7 @@ std::ostream& saver_data_type::to_stream(std::ostream& os_) const
 
     std::format_to(std::ostream_iterator<char>{ os_ }, "{:%FT%TZ}", server_time);
     os_ << ',';
-    net::to_stream(os_, ip_address);
+    os_ << ip_address;
     os_ << ',';
     os_ << (success ? '1' : '0');
     os_ << ',';

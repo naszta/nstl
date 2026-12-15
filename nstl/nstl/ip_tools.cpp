@@ -1,9 +1,12 @@
 #include "ip_tools.hpp"
 #include "exception.hpp"
 
+#include <boost/functional/hash.hpp>
+
 #include <charconv>
 #include <limits>
 #include <ostream>
+#include <random>
 #include <tuple>
 
 #ifdef _WIN32
@@ -16,221 +19,192 @@
 
 namespace nstl::net
 {
-ipv4_addr create_ipv4_mask(const std::uint8_t mask_) { return create_mask<ipv4_size>(mask_); }
-
-ipv6_addr create_ipv6_mask(const std::uint8_t mask_) { return create_mask<ipv6_size>(mask_); }
-
 namespace
 {
-constexpr auto invalid_mask = std::numeric_limits<std::uint8_t>::max();
-
-template <size_t ip_size, size_t str_size, int ip_class>
-std::optional<ip_addr_base<ip_size>> parse_ip_address(const std::string_view ipaddr_)
+size_t get_seed()
 {
-    if (str_size <= ipaddr_.size())
-    {
-        return std::nullopt;
-    }
-    std::array<char, str_size> buffer;
-    std::strncpy(buffer.data(), ipaddr_.data(), ipaddr_.size());
-    buffer[ipaddr_.size()] = '\0';
-    std::optional<ip_addr_base<ip_size>> ipval;
-    ipval.emplace();
-    if (::inet_pton(ip_class, buffer.data(), ipval->data()) == 1)
-    {
-        return ipval;
-    }
-    ipval.reset();
-    return ipval;
+    static const size_t random_start = std::random_device{}();
+    return random_start;
 }
 
-template <size_t ip_size> std::uint8_t parse_mask(const std::string_view num_view)
+void and_buffer(uint8_t* __restrict dst_, const uint8_t* __restrict a_, const uint8_t* __restrict b_, const size_t n_)
 {
-    const auto endptr = num_view.data() + num_view.size();
-    std::uint8_t mask = 0;
-
-    const auto val = std::from_chars(num_view.data(), endptr, mask);
-    if (val.ptr == endptr && val.ec == std::errc{} && mask <= ip_range_base<ip_size>::ip_max_bits)
+    for (size_t i = 0; i < n_; ++i)
     {
-        return mask;
+        dst_[i] = a_[i] & b_[i];
+    }
+}
+
+template <size_t ip_size> bool parse_ip_address_t(const std::string_view& ip_, std::array<std::uint8_t, ip_size>& tgt_)
+{
+    static_assert(ip_size == ipv4_size || ip_size == ipv6_size, "Only 4 and 16 bytes IPs supported");
+    constexpr size_t str_size = ip_size == ipv4_size ? INET_ADDRSTRLEN : INET6_ADDRSTRLEN;
+    constexpr int ip_class = ip_size == ipv4_size ? AF_INET : AF_INET6;
+    if (ip_.empty() || str_size <= ip_.size())
+    {
+        return false;
+    }
+    std::array<char, str_size> buffer;
+    std::strncpy(buffer.data(), ip_.data(), ip_.size());
+    buffer[ip_.size()] = '\0';
+    return ::inet_pton(ip_class, buffer.data(), tgt_.data()) == 1;
+}
+
+template <size_t ip_size> void create_mask(std::array<std::uint8_t, ip_size>& tgt_, std::uint8_t mask_)
+{
+    static_assert(ip_size == ipv4_size || ip_size == ipv6_size, "Only 4 and 16 bytes IPs supported");
+    NSTL2_THROW_EXCEPTION_IF(ip_size * bits_in_byte < mask_, mask_ << " mask is invalid");
+    std::memset(tgt_.data(), 0, tgt_.size());
+    for (unsigned i = 0; i < ip_size && 0 < mask_; ++i)
+    {
+        const std::uint8_t bits = bits_in_byte <= mask_ ? bits_in_byte : mask_;
+        tgt_[i] = static_cast<std::uint8_t>(0xFF << (bits_in_byte - bits));
+        mask_ -= bits;
+    }
+}
+
+constexpr auto invalid_mask = std::numeric_limits<std::uint32_t>::max();
+
+std::uint32_t parse_mask(const std::string_view number_)
+{
+    std::uint32_t retval = 0;
+    const auto endptr = number_.data() + number_.size();
+    const auto res = std::from_chars(number_.data(), endptr, retval);
+    if (res.ptr == endptr && res.ec == std::errc{}) [[likely]]
+    {
+        return retval;
     }
     return invalid_mask;
 }
-} // namespace
 
-template <size_t ip_size, size_t str_size, int ip_class>
-std::optional<ip_range_base<ip_size>> parse_ip_range(const std::string_view range_)
+template <size_t ip_size>
+bool parse_range_t(const std::string_view& text_, std::array<std::uint8_t, ip_size>& ip_,
+                   std::array<std::uint8_t, ip_size>& mask_)
 {
-    const auto pos = range_.find('/');
-    const auto ip_part = range_.substr(0, pos);
-    const auto ip_opt = parse_ip_address<ip_size, str_size, ip_class>(ip_part);
-    if (!ip_opt.has_value())
+    static_assert(ip_size == ipv4_size || ip_size == ipv6_size, "Only 4 and 16 bytes IPs supported");
+    const auto pos = text_.find('/');
+    const auto ip_part = text_.substr(0, pos);
+    if (!parse_ip_address_t(ip_part, ip_))
     {
-        return std::nullopt;
+        return false;
     }
-    std::optional<ip_range_base<ip_size>> retval;
     if (pos == std::string_view::npos)
     {
-        retval.emplace(ip_opt.value());
-        return retval;
+        std::memset(mask_.data(), 0xFF, mask_.size());
+        return true;
     }
+    const auto mask_part = text_.substr(pos + 1);
+    if (const auto mask_num = parse_mask(mask_part); mask_num != invalid_mask)
+    {
+        if (ip_size * bits_in_byte < mask_num || std::numeric_limits<std::uint8_t>::max() < mask_num)
+        {
+            return false;
+        }
+        create_mask(mask_, static_cast<std::uint8_t>(mask_num));
+        return true;
+    }
+    return parse_ip_address_t(mask_part, mask_);
+}
+} // namespace
 
-    const auto num_view = range_.substr(pos + 1);
-    if (num_view.empty())
+ipv4_addr::ipv4_addr() { std::memset(_addr.data(), 0, _addr.size()); }
+
+ipv4_addr::ipv4_addr(const std::string_view ip_)
+{
+    NSTL2_THROW_EXCEPTION_IF(!parse_ip_address_t(ip_, _addr), ip_ << " cannot be parsed as IPv4 address");
+}
+
+ipv4_addr::ipv4_addr(const sockaddr_in* src_)
+{
+    NSTL2_THROW_EXCEPTION_IF(!src_ || src_->sin_family != AF_INET, "Invalid sockaddr_in input");
+    std::memcpy(_addr.data(), &src_->sin_addr, _addr.size());
+}
+
+std::string ipv4_addr::to_string() const
+{
+    std::array<char, INET_ADDRSTRLEN> buffer;
+    const char* ptr = ::inet_ntop(AF_INET, _addr.data(), buffer.data(), buffer.size());
+    NSTL2_THROW_EXCEPTION_IF(!ptr, "IP cannot converted to string");
+    return std::string{ ptr, strnlen(ptr, buffer.size()) };
+}
+
+std::ostream& ipv4_addr::to_stream(std::ostream& os_) const
+{
+    std::array<char, INET_ADDRSTRLEN> buffer;
+    const char* ptr = ::inet_ntop(AF_INET, _addr.data(), buffer.data(), buffer.size());
+    if (!ptr) [[unlikely]]
     {
-        return retval;
+        os_.setstate(std::ios_base::failbit);
+        return os_;
     }
-    if (const auto mask = parse_mask<ip_size>(num_view); mask != invalid_mask)
+    os_.write(ptr, strnlen(ptr, buffer.size()));
+    return os_;
+}
+
+size_t ipv4_addr::hash() const
+{
+    size_t start_seed = get_seed();
+    boost::hash_range(start_seed, _addr.begin(), _addr.end());
+    return start_seed;
+}
+
+bool ipv4_addr::dump(sockaddr_in* tgt_, const std::uint16_t port_) const
+{
+    if (tgt_)
     {
-        retval.emplace(ip_opt.value(), mask);
+        tgt_->sin_family = AF_INET;
+        std::memcpy(&tgt_->sin_addr, _addr.data(), _addr.size());
+        tgt_->sin_port = htons(port_);
+        return true;
     }
-    else if (const auto ip_mask = parse_ip_address<ip_size, str_size, ip_class>(num_view))
+    return false;
+}
+
+ipv4_addr create_ipv4_mask(const std::uint8_t mask_)
+{
+    std::array<std::uint8_t, ipv4_size> data;
+    create_mask(data, mask_);
+    return ipv4_addr{ data };
+}
+
+std::optional<ipv4_addr> parse_ip4_address(const std::string_view ip_)
+{
+    std::array<std::uint8_t, ipv4_size> data;
+    if (parse_ip_address_t(ip_, data))
     {
-        retval.emplace(ip_opt.value(), ip_mask.value());
+        return ipv4_addr{ data };
     }
+    return std::nullopt;
+}
+
+ipv4_addr operator&(const ipv4_addr& l_, const ipv4_addr& r_)
+{
+    ipv4_addr retval;
+    and_buffer(retval.data(), l_.data(), r_.data(), ipv4_size);
     return retval;
 }
 
-std::optional<ipv4_range> parse_ip4_range(const std::string_view range_)
+bool operator==(const ipv4_addr& l_, const ipv4_addr& r_)
 {
-    return parse_ip_range<ipv4_size, INET_ADDRSTRLEN, AF_INET>(range_);
+    return std::memcmp(l_._addr.data(), r_._addr.data(), ipv4_size) == 0;
 }
 
-std::optional<ipv6_range> parse_ip6_range(const std::string_view range_)
+bool operator<(const ipv4_addr& l_, const ipv4_addr& r_)
 {
-    return parse_ip_range<ipv6_size, INET6_ADDRSTRLEN, AF_INET6>(range_);
+    return std::memcmp(l_._addr.data(), r_._addr.data(), ipv4_size) < 0;
 }
 
-std::ostream& to_stream(std::ostream& os_, const ipv4_addr& ip_)
+std::ostream& operator<<(std::ostream& os_, const ipv4_addr& ip_) { return ip_.to_stream(os_); }
+
+ipv4_range::ipv4_range(const std::string_view range_)
 {
-    std::array<char, INET_ADDRSTRLEN> buffer;
-    const char* ptr = ::inet_ntop(AF_INET, ip_.data(), buffer.data(), buffer.size());
-    if (!ptr) [[unlikely]]
-    {
-        os_.setstate(std::ios_base::failbit);
-        return os_;
-    }
-    const std::string_view ip_name{ ptr, strnlen(ptr, buffer.size()) };
-    os_ << ip_name;
-    return os_;
+    NSTL2_THROW_EXCEPTION_IF(!parse_range_t(range_, ip._addr, mask._addr), range_ << " is not valid IP range");
 }
 
-std::ostream& operator<<(std::ostream& os_, const ipv4_addr& ip_) { return to_stream(os_, ip_); }
-
-std::ostream& to_stream(std::ostream& os_, const ipv6_addr& ip_)
+bool ipv4_range::contains(const ipv4_addr& ip_) const
 {
-    std::array<char, INET6_ADDRSTRLEN> buffer;
-    const char* ptr = ::inet_ntop(AF_INET6, ip_.data(), buffer.data(), buffer.size());
-    if (!ptr) [[unlikely]]
-    {
-        os_.setstate(std::ios_base::failbit);
-        return os_;
-    }
-    const std::string_view ip_name{ ptr, strnlen(ptr, buffer.size()) };
-    os_ << ip_name;
-    return os_;
-}
-
-std::ostream& operator<<(std::ostream& os_, const ipv6_addr& ip_) { return to_stream(os_, ip_); }
-
-std::ostream& operator<<(std::ostream& os_, const ipv4_range& ip_) { return os_ << ip_.ip << '/' << ip_.mask; }
-
-std::ostream& operator<<(std::ostream& os_, const ipv6_range& ip_) { return os_ << ip_.ip << '/' << ip_.mask; }
-
-std::optional<ipv4_addr> parse_ip4_address(const std::string_view ipaddr_)
-{
-    return parse_ip_address<ipv4_size, INET_ADDRSTRLEN, AF_INET>(ipaddr_);
-}
-
-std::optional<ipv6_addr> parse_ip6_address(const std::string_view ipaddr_)
-{
-    return parse_ip_address<ipv6_size, INET6_ADDRSTRLEN, AF_INET6>(ipaddr_);
-}
-
-std::variant<std::monostate, ipv4_addr, ipv6_addr> parse_ip_address(const std::string_view ipaddr_)
-{
-    if (auto ipv4_opt = parse_ip4_address(ipaddr_))
-    {
-        return ipv4_opt.value();
-    }
-    if (auto ipv6_opt = parse_ip6_address(ipaddr_))
-    {
-        return ipv6_opt.value();
-    }
-    return std::monostate{};
-}
-
-namespace
-{
-struct ip_visitor
-{
-    std::string operator()(const ipv4_addr& ip_) const { return to_string(ip_); }
-    std::string operator()(const ipv6_addr& ip_) const { return to_string(ip_); }
-};
-
-struct ip_os_visitor
-{
-    std::ostream& _os;
-    explicit ip_os_visitor(std::ostream& os_) : _os{ os_ } {}
-
-    std::ostream& operator()(const ipv4_addr& ip_) const { return to_stream(_os, ip_); }
-    std::ostream& operator()(const ipv6_addr& ip_) const { return to_stream(_os, ip_); }
-};
-} // namespace
-
-std::ostream& to_stream(std::ostream& os_, const ip_addr_gen& ip_) { return std::visit(ip_os_visitor{ os_ }, ip_); }
-
-std::ostream& operator<<(std::ostream& os_, const ip_addr_gen& ip_) { return to_stream(os_, ip_); }
-
-std::string to_string(const ipv4_addr& ip_)
-{
-    std::array<char, INET_ADDRSTRLEN> buffer;
-    const char* ptr = ::inet_ntop(AF_INET, ip_.data(), buffer.data(), buffer.size());
-    NSTL2_THROW_EXCEPTION_IF(!ptr, "IP cannot converted to string");
-    return std::string{ ptr, strnlen(ptr, buffer.size()) };
-}
-
-std::string to_string(const ipv6_addr& ip_)
-{
-    std::array<char, INET6_ADDRSTRLEN> buffer;
-    const char* ptr = ::inet_ntop(AF_INET6, ip_.data(), buffer.data(), buffer.size());
-    NSTL2_THROW_EXCEPTION_IF(!ptr, "IP cannot converted to string");
-    return std::string{ ptr, strnlen(ptr, buffer.size()) };
-}
-
-std::string to_string(const ip_addr_gen& addr_) { return std::visit(ip_visitor{}, addr_); }
-
-std::string to_string(const std::span<const std::uint8_t> ip_)
-{
-    NSTL2_THROW_EXCEPTION_IF(ip_.size() != ipv4_size && ip_.size() != ipv6_size,
-                             "Blob size is invalid (4 or 16 expected)");
-    std::array<char, INET6_ADDRSTRLEN> buffer;
-    const int family = ip_.size() == ipv4_size ? AF_INET : AF_INET6;
-    const char* ptr = ::inet_ntop(family, ip_.data(), buffer.data(), buffer.size());
-    NSTL2_THROW_EXCEPTION_IF(!ptr, "IP cannot converted to string");
-    return std::string{ ptr, strnlen(ptr, buffer.size()) };
-}
-
-std::optional<ipv4_addr> is_ipv4(const std::span<const std::uint8_t> addr_)
-{
-    constexpr ip_addr_base<12> prefix{ 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF };
-    if (addr_.size() == ipv4_size)
-    {
-        ipv4_addr retval;
-        std::memcpy(retval.data(), addr_.data(), retval.size());
-        return retval;
-    }
-    else if (addr_.size() == ipv6_size)
-    {
-        if (std::memcmp(prefix.data(), addr_.data(), prefix.size()) == 0)
-        {
-            ipv4_addr retval;
-            std::memcpy(retval.data(), addr_.data() + prefix.size(), retval.size());
-            return retval;
-        }
-        return std::nullopt;
-    }
-    NSTL2_THROW_EXCEPTION("Address is not 4 or 16 bytes long: it is not either IPv4 or IPv6");
+    const auto part_ip = this->mask & ip_;
+    return part_ip == this->ip;
 }
 
 bool operator==(const ipv4_range& l_, const ipv4_range& r_)
@@ -238,9 +212,137 @@ bool operator==(const ipv4_range& l_, const ipv4_range& r_)
     return std::tie(l_.ip, l_.mask) == std::tie(r_.ip, r_.mask);
 }
 
-bool operator<(const ipv4_range& l_, const ipv4_range& r_)
+ipv6_addr::ipv6_addr() { std::memset(_addr.data(), 0, _addr.size()); }
+
+ipv6_addr::ipv6_addr(const std::string_view ip_)
 {
-    return std::tie(l_.ip, l_.mask) < std::tie(r_.ip, r_.mask);
+    NSTL2_THROW_EXCEPTION_IF(!parse_ip_address_t(ip_, _addr), ip_ << " cannot be parsed as IPv6 address");
+}
+
+ipv6_addr::ipv6_addr(const sockaddr_in6* src_)
+{
+    NSTL2_THROW_EXCEPTION_IF(!src_ || src_->sin6_family != AF_INET6, "Invalid sockaddr_in6 input");
+    std::memcpy(_addr.data(), &src_->sin6_addr, _addr.size());
+}
+
+namespace
+{
+constexpr std::array<std::uint8_t, 12> ipv4_prefix{ 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                                    0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF };
+}
+
+ipv6_addr::ipv6_addr(const ipv4_addr& addr_)
+{
+    std::memcpy(_addr.data(), ipv4_prefix.data(), ipv4_prefix.size());
+    std::memcpy(_addr.data() + ipv4_prefix.size(), addr_.data(), addr_.size());
+}
+
+std::optional<ipv4_addr> ipv6_addr::is_ipv4() const
+{
+    if (std::memcmp(_addr.data(), ipv4_prefix.data(), ipv4_prefix.size()) == 0)
+    {
+        std::array<std::uint8_t, ipv4_size> ipv4_core;
+        std::memcpy(ipv4_core.data(), _addr.data() + ipv4_prefix.size(), ipv4_core.size());
+        return ipv4_addr{ ipv4_core };
+    }
+    return std::nullopt;
+}
+
+std::optional<ipv4_range> parse_ip4_range(const std::string_view range_)
+{
+    std::array<std::uint8_t, ipv4_size> ip, mask;
+    if (parse_range_t(range_, ip, mask))
+    {
+        return ipv4_range{ ipv4_addr{ ip }, ipv4_addr{ mask } };
+    }
+    return std::nullopt;
+}
+
+std::string ipv6_addr::to_string() const
+{
+    std::array<char, INET6_ADDRSTRLEN> buffer;
+    const char* ptr = ::inet_ntop(AF_INET6, _addr.data(), buffer.data(), buffer.size());
+    NSTL2_THROW_EXCEPTION_IF(!ptr, "IP cannot converted to string");
+    return std::string{ ptr, strnlen(ptr, buffer.size()) };
+}
+
+std::ostream& ipv6_addr::to_stream(std::ostream& os_) const
+{
+    std::array<char, INET6_ADDRSTRLEN> buffer;
+    const char* ptr = ::inet_ntop(AF_INET6, _addr.data(), buffer.data(), buffer.size());
+    if (!ptr) [[unlikely]]
+    {
+        os_.setstate(std::ios_base::failbit);
+        return os_;
+    }
+    os_.write(ptr, strnlen(ptr, buffer.size()));
+    return os_;
+}
+
+size_t ipv6_addr::hash() const
+{
+    size_t start_seed = get_seed();
+    boost::hash_range(start_seed, _addr.begin(), _addr.end());
+    return start_seed;
+}
+
+bool ipv6_addr::dump(sockaddr_in6* tgt_, std::uint16_t port_) const
+{
+    if (tgt_)
+    {
+        tgt_->sin6_family = AF_INET6;
+        std::memcpy(&tgt_->sin6_addr, _addr.data(), _addr.size());
+        tgt_->sin6_port = htons(port_);
+        return true;
+    }
+    return false;
+}
+
+std::optional<ipv6_addr> parse_ip6_address(const std::string_view ip_)
+{
+    std::array<std::uint8_t, ipv6_size> data;
+    if (parse_ip_address_t(ip_, data))
+    {
+        return ipv6_addr{ data };
+    }
+    return std::nullopt;
+}
+
+ipv6_addr create_ipv6_mask(const std::uint8_t mask_)
+{
+    std::array<std::uint8_t, ipv6_size> data;
+    create_mask(data, mask_);
+    return ipv6_addr{ data };
+}
+
+ipv6_addr operator&(const ipv6_addr& l_, const ipv6_addr& r_)
+{
+    ipv6_addr retval;
+    and_buffer(retval.data(), l_.data(), r_.data(), ipv6_size);
+    return retval;
+}
+
+bool operator==(const ipv6_addr& l_, const ipv6_addr& r_)
+{
+    return std::memcmp(l_._addr.data(), r_._addr.data(), ipv6_size) == 0;
+}
+
+bool operator<(const ipv6_addr& l_, const ipv6_addr& r_)
+{
+    return std::memcmp(l_._addr.data(), r_._addr.data(), ipv6_size) < 0;
+}
+
+std::ostream& operator<<(std::ostream& os_, const ipv6_addr& ip_) { return ip_.to_stream(os_); }
+
+ipv6_range::ipv6_range(const std::string_view range_)
+{
+    NSTL2_THROW_EXCEPTION_IF(!parse_range_t(range_, ip._addr, mask._addr), range_ << " is not valid IP range");
+}
+
+bool ipv6_range::contains(const ipv6_addr& ip_) const
+{
+    const auto part_ip = this->mask & ip_;
+    return part_ip == this->ip;
 }
 
 bool operator==(const ipv6_range& l_, const ipv6_range& r_)
@@ -248,81 +350,101 @@ bool operator==(const ipv6_range& l_, const ipv6_range& r_)
     return std::tie(l_.ip, l_.mask) == std::tie(r_.ip, r_.mask);
 }
 
-bool operator<(const ipv6_range& l_, const ipv6_range& r_)
+std::optional<ipv6_range> parse_ip6_range(const std::string_view range_)
 {
-    return std::tie(l_.ip, l_.mask) < std::tie(r_.ip, r_.mask);
-}
-
-template <size_t ip_size> class address_checker
-{
-    const ip_addr_base<ip_size>& addr;
-
-public:
-    explicit address_checker(const ip_addr_base<ip_size>& addr_) : addr{ addr_ } {}
-
-    template <size_t range_size> bool operator()(const ip_range_base<range_size>& range_) const
+    std::array<std::uint8_t, ipv6_size> ip, mask;
+    if (parse_range_t(range_, ip, mask))
     {
-        if constexpr (ip_size == range_size)
-        {
-            return range_.contains(addr);
-        }
-        else
-        {
-            return false;
-        }
+        return ipv6_range{ ipv6_addr{ ip }, ipv6_addr{ mask } };
     }
+    return std::nullopt;
+}
+
+namespace
+{
+struct ip_os_visitor
+{
+    std::ostream& oss;
+    std::ostream& operator()(const ipv4_addr& ip_) const { return ip_.to_stream(oss); }
+    std::ostream& operator()(const ipv6_addr& ip_) const { return ip_.to_stream(oss); }
 };
 
-template <size_t ip_size>
-bool contains_t(const std::span<const ip_range_gen> ranges_, const ip_addr_base<ip_size>& address_)
+struct ip_string_visitor
 {
-    const address_checker checker{ address_ };
-
-    return std::ranges::find_if(ranges_, [&checker](const ip_range_gen& range_)
-                                { return std::visit(checker, range_); }) != ranges_.end();
-}
-
-bool contains(const std::span<const ip_range_gen> ranges_, const ipv4_addr& address_)
-{
-    return contains_t(ranges_, address_);
-}
-
-bool contains(const std::span<const ip_range_gen> ranges_, const ipv6_addr& address_)
-{
-    return contains_t(ranges_, address_);
-}
-
-class ip_contain_visitor
-{
-    const std::span<const ip_range_gen>& ranges;
-
-public:
-    explicit ip_contain_visitor(const std::span<const ip_range_gen>& ranges_) : ranges{ ranges_ } {}
-
-    bool operator()(const ipv4_addr& address_) const { return contains(ranges, address_); }
-    bool operator()(const ipv6_addr& address_) const { return contains(ranges, address_); }
+    std::string operator()(const ipv4_addr& ip_) const { return ip_.to_string(); }
+    std::string operator()(const ipv6_addr& ip_) const { return ip_.to_string(); }
 };
+} // namespace
 
-bool contains(const std::span<const ip_range_gen> ranges_, const ip_addr_gen& address_)
+std::ostream& operator<<(std::ostream& os_, const ip_addr_gen& ip_)
 {
-    return std::visit(ip_contain_visitor{ ranges_ }, address_);
+    const ip_os_visitor visitor{ .oss = os_ };
+    return std::visit(visitor, ip_);
 }
 
-// ipv gen
-bool ip_range_less::operator()(const ip_addr_gen& l_, const ip_addr_gen& r_) const { return std::visit(*this, l_, r_); }
+std::string gen_to_string(const ip_addr_gen& ip_) { return std::visit(ip_string_visitor{}, ip_); }
 
-bool ip_range_less::operator()(const ip_range_gen& l_, const ip_addr_gen& r_) const
+std::variant<std::monostate, ipv4_addr, ipv6_addr> parse_ip_address(const std::string_view ip_)
 {
-    return std::visit(*this, l_, r_);
+    constexpr size_t str_size = INET6_ADDRSTRLEN;
+    if (str_size <= ip_.size())
+    {
+        return std::monostate{};
+    }
+    std::array<char, str_size> buffer;
+    std::strncpy(buffer.data(), ip_.data(), ip_.size());
+    buffer[ip_.size()] = '\0';
+
+    std::array<std::uint8_t, ipv6_size> target6;
+    if (::inet_pton(AF_INET6, buffer.data(), target6.data()) == 1)
+    {
+        return ipv6_addr{ target6 };
+    }
+
+    std::array<std::uint8_t, ipv4_size> target4;
+    if (::inet_pton(AF_INET, buffer.data(), target4.data()) == 1)
+    {
+        return ipv4_addr{ target4 };
+    }
+
+    return std::monostate{};
 }
 
-bool ip_range_less::operator()(const ip_addr_gen& l_, const ip_range_gen& r_) const
+std::variant<std::monostate, ipv4_addr, ipv6_addr> copy_address(const sockaddr_storage& source_)
 {
-    return std::visit(*this, l_, r_);
+    switch (source_.ss_family)
+    {
+    case AF_INET:
+        return ipv4_addr{ reinterpret_cast<const sockaddr_in*>(&source_) };
+
+    case AF_INET6:
+        return ipv6_addr{ reinterpret_cast<const sockaddr_in6*>(&source_) };
+
+    default:
+        return std::monostate{};
+    }
 }
 
-bool ip_range_less::operator()(const ip_range_gen& l_, const ip_range_gen& r_) const
+bool copy_address(const sockaddr_storage& source_, ip_addr_gen& sip_, std::uint16_t& sport_)
 {
-    return std::visit(*this, l_, r_);
+    switch (source_.ss_family)
+    {
+    case AF_INET:
+    {
+        const auto ptr = reinterpret_cast<const sockaddr_in*>(&source_);
+        sip_.emplace<ipv4_addr>(ptr);
+        sport_ = ntohs(ptr->sin_port);
+        return true;
+    }
+    case AF_INET6:
+    {
+        const auto ptr = reinterpret_cast<const sockaddr_in6*>(&source_);
+        sip_.emplace<ipv6_addr>(ptr);
+        sport_ = ntohs(ptr->sin6_port);
+        return true;
+    }
+    default:
+        return false;
+    }
 }
 } // namespace nstl::net

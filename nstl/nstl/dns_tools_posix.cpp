@@ -331,13 +331,42 @@ public:
 
     DnsClient() { _response.resize(buff_size); }
 
-    template <size_t ip_size, int tgt_type>
-    std::optional<std::vector<ip_addr_base<ip_size>>> ip_ip_name_t(const char* name_,
-                                                                   observer_ptr<const dns_config> cfg_)
+    std::optional<std::vector<ipv4_addr>> ip_a_name(const char* name_, observer_ptr<const dns_config> cfg_)
     {
-        std::optional<std::vector<ip_addr_base<ip_size>>> retval;
+        std::optional<std::vector<ipv4_addr>> retval;
 
-        return this->_process_item(name_, tgt_type, cfg_,
+        return this->_process_item(name_, ns_t_a, cfg_,
+                                   [&retval](ns_msg& message, const int count)
+                                   {
+                                       for (int idx = 0; idx < count; ++idx)
+                                       {
+                                           ns_rr raw_record;
+                                           if (ns_parserr(&message, ns_s_an, idx, &raw_record) < 0)
+                                           {
+                                               continue;
+                                           }
+                                           // message is A/AAAA
+                                           if (ns_rr_class(raw_record) == ns_c_in && ns_rr_type(raw_record) == ns_t_a &&
+                                               ns_rr_rdlen(raw_record) == ipv4_size)
+                                           {
+                                               if (!retval.has_value())
+                                               {
+                                                   retval.emplace();
+                                               }
+                                               ipv4_addr& target = retval->emplace_back();
+                                               std::memcpy(target.data(), ns_rr_rdata(raw_record), target.size());
+                                           }
+                                       }
+                                   })
+                   ? retval
+                   : std::nullopt;
+    }
+
+    std::optional<std::vector<ipv6_addr>> ip_aaaa_name(const char* name_, observer_ptr<const dns_config> cfg_)
+    {
+        std::optional<std::vector<ipv6_addr>> retval;
+
+        return this->_process_item(name_, ns_t_aaaa, cfg_,
                                    [&retval](ns_msg& message, const int count)
                                    {
                                        for (int idx = 0; idx < count; ++idx)
@@ -349,14 +378,15 @@ public:
                                            }
                                            // message is A/AAAA
                                            if (ns_rr_class(raw_record) == ns_c_in &&
-                                               ns_rr_type(raw_record) == tgt_type && ns_rr_rdlen(raw_record) == ip_size)
+                                               ns_rr_type(raw_record) == ns_t_aaaa &&
+                                               ns_rr_rdlen(raw_record) == ipv6_size)
                                            {
                                                if (!retval.has_value())
                                                {
                                                    retval.emplace();
                                                }
-                                               ip_addr_base<ip_size>& target = retval->emplace_back();
-                                               std::memcpy(target.data(), ns_rr_rdata(raw_record), ip_size);
+                                               ipv6_addr& target = retval->emplace_back();
+                                               std::memcpy(target.data(), ns_rr_rdata(raw_record), target.size());
                                            }
                                        }
                                    })
@@ -633,13 +663,13 @@ public:
 std::optional<std::vector<ipv4_addr>> ip_a_name(const std::string_view name_, observer_ptr<const dns_config> cfg_)
 {
     const auto name = detail::stack_name(name_);
-    return DnsClient::instance().ip_ip_name_t<ipv4_size, ns_t_a>(name.data(), cfg_);
+    return DnsClient::instance().ip_a_name(name.data(), cfg_);
 }
 
 std::optional<std::vector<ipv6_addr>> ip_aaaa_name(const std::string_view name_, observer_ptr<const dns_config> cfg_)
 {
     const auto name = detail::stack_name(name_);
-    return DnsClient::instance().ip_ip_name_t<ipv6_size, ns_t_aaaa>(name.data(), cfg_);
+    return DnsClient::instance().ip_aaaa_name(name.data(), cfg_);
 }
 
 std::optional<std::vector<mx_srv>> mx_name(const std::string_view name_, observer_ptr<const dns_config> cfg_)

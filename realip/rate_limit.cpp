@@ -2,36 +2,16 @@
 
 #include <nstl/exception.hpp>
 
-#include <boost/functional/hash.hpp>
-
-#include <random>
-
 namespace nstl::realip
 {
 namespace
 {
 constexpr size_t max_ips = 1000000;
-
-size_t get_seed()
-{
-    static const size_t random_start = std::random_device{}();
-    return random_start;
-}
 } // namespace
 
-std::size_t ip_hash_compare::operator()(const net::ipv4_addr& ip_) const
-{
-    size_t start_seed = get_seed();
-    boost::hash_range(start_seed, ip_.begin(), ip_.end());
-    return start_seed;
-}
+std::size_t ip_hash_compare::operator()(const net::ipv4_addr& ip_) const { return ip_.hash(); }
 
-std::size_t ip_hash_compare::operator()(const net::ipv6_addr& ip_) const
-{
-    size_t start_seed = get_seed();
-    boost::hash_range(start_seed, ip_.begin(), ip_.end());
-    return start_seed;
-}
+std::size_t ip_hash_compare::operator()(const net::ipv6_addr& ip_) const { return ip_.hash(); }
 
 std::size_t ip_hash_compare::operator()(const net::ip_addr_gen& ip_) const { return std::visit(*this, ip_); }
 
@@ -74,9 +54,8 @@ bool rate_limit::event(const net::ipv4_addr& addr_)
 
 bool rate_limit::event(const net::ipv6_addr& addr_)
 {
-    net::ipv6_addr real_address;
-    net::and_arrays(addr_, _basic_mask, real_address);
-    const auto [itr, inserted] = _store6.try_emplace(real_address);
+    const auto check_addr = addr_ & _basic_mask;
+    const auto [itr, inserted] = _store6.try_emplace(check_addr);
     if (inserted && max_ips < _store6.size())
     {
         _store6.erase(itr);

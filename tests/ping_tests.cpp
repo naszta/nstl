@@ -26,7 +26,8 @@ template <typename Target> std::unique_ptr<nstl::net::Ping> make_ping(const Targ
 
 TEST(Ping, LocalhostIpv4)
 {
-    const auto ping = make_ping(nstl::net::ip_addr_gen{ nstl::net::ipv4_addr{ 127, 0, 0, 1 } });
+    const auto ping =
+        make_ping(nstl::net::ip_addr_gen{ nstl::net::ipv4_addr{ nstl::net::ipv4_addr::raw{ 127, 0, 0, 1 } } });
     if (!ping)
     {
         GTEST_SKIP() << "ICMP sockets are not permitted";
@@ -48,7 +49,8 @@ TEST(Ping, LocalhostByName)
 TEST(Ping, UnreachableTimesOut)
 {
     // TEST-NET-1, RFC 5737: never answers
-    const auto ping = make_ping(nstl::net::ip_addr_gen{ nstl::net::ipv4_addr{ 192, 0, 2, 1 } });
+    const auto ping =
+        make_ping(nstl::net::ip_addr_gen{ nstl::net::ipv4_addr{ nstl::net::ipv4_addr::raw{ 192, 0, 2, 1 } } });
     if (!ping)
     {
         GTEST_SKIP() << "ICMP sockets are not permitted";

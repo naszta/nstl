@@ -24,6 +24,8 @@ private:
     const int _line{ 0 };
 };
 
+std::string print_exception(const std::exception& exc_);
+
 std::ostream& operator<<(std::ostream& os_, const exception& exc_);
 } // namespace nstl
 

@@ -20,7 +20,7 @@ int exception::line() const { return _line; }
 
 namespace
 {
-std::ostream& print_exception(std::ostream& os_, const std::exception& exc_, const unsigned int level = 0)
+template <class OstrT> OstrT& print_exception(OstrT& os_, const std::exception& exc_, const unsigned int level = 0)
 {
     for (unsigned int idx = 0; idx < level; ++idx)
     {
@@ -39,6 +39,13 @@ std::ostream& print_exception(std::ostream& os_, const std::exception& exc_, con
     }
 }
 } // namespace
+
+std::string print_exception(const std::exception& exc_)
+{
+    std::ostringstream oss;
+    print_exception(oss, exc_);
+    return oss.str();
+}
 
 std::ostream& operator<<(std::ostream& os_, const exception& exc_) { return print_exception(os_, exc_); }
 } // namespace nstl

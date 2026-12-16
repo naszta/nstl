@@ -27,17 +27,21 @@ public:
 
     explicit constexpr observer_ptr(pointer p) noexcept : _ptr{ p } {}
 
-    template <typename Type2,
-              typename = std::enable_if_t<std::is_convertible<std::add_pointer_t<Type2>, pointer>::value>>
+    template <class Type2, class = std::enable_if_t<std::is_convertible<std::add_pointer_t<Type2>, pointer>::value>>
     constexpr observer_ptr(observer_ptr<Type2> other) noexcept : _ptr{ other.get() }
     {
     }
 
-    template <class Deleter = std::default_delete<Type>>
-    constexpr observer_ptr(const std::unique_ptr<Type, Deleter>& other) noexcept : _ptr{ other.get() }
+    template <class Type2, class Deleter = std::default_delete<Type2>,
+              class = std::enable_if_t<std::is_convertible<std::add_pointer_t<Type2>, pointer>::value>>
+    constexpr observer_ptr(const std::unique_ptr<Type2, Deleter>& other) noexcept : _ptr{ other.get() }
     {
     }
-    constexpr observer_ptr(const std::shared_ptr<Type>& other) noexcept : _ptr{ other.get() } {}
+
+    template <class Type2, class = std::enable_if_t<std::is_convertible<std::add_pointer_t<Type2>, pointer>::value>>
+    constexpr observer_ptr(const std::shared_ptr<Type2>& other) noexcept : _ptr{ other.get() }
+    {
+    }
 
     constexpr observer_ptr(const observer_ptr&) noexcept = default;
     constexpr observer_ptr& operator=(const observer_ptr&) noexcept = default;
@@ -134,6 +138,36 @@ template <typename Type1, typename Type2>
 inline constexpr bool operator>=(const observer_ptr<Type1> a, const observer_ptr<Type2> b)
 {
     return !(a < b);
+}
+
+template <typename Type1, typename Type2> inline constexpr bool operator==(const observer_ptr<Type1> a, const Type2* b)
+{
+    return a.get() == b;
+}
+
+template <typename Type1, typename Type2> inline constexpr bool operator!=(const observer_ptr<Type1> a, const Type2* b)
+{
+    return a.get() != b;
+}
+
+template <typename Type1, typename Type2> inline constexpr bool operator<(const observer_ptr<Type1> a, const Type2* b)
+{
+    return a.get() < b;
+}
+
+template <typename Type1, typename Type2> inline constexpr bool operator==(const Type1* a, const observer_ptr<Type2> b)
+{
+    return a == b.get();
+}
+
+template <typename Type1, typename Type2> inline constexpr bool operator!=(const Type1* a, const observer_ptr<Type2> b)
+{
+    return a != b.get();
+}
+
+template <typename Type1, typename Type2> inline constexpr bool operator<(const Type1* a, const observer_ptr<Type2> b)
+{
+    return a < b.get();
 }
 
 template <class Type> using leaking_ptr = observer_ptr<Type>;

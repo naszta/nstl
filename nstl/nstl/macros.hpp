@@ -22,4 +22,13 @@
         }                                            \
     } while (false)
 
+#define NSTL_COND_FUNC_RUN(func, ...) \
+    do                                \
+    {                                 \
+        if (func) [[likely]]          \
+        {                             \
+            func(__VA_ARGS__);        \
+        }                             \
+    } while (false)
+
 #endif

@@ -1,15 +1,100 @@
 #include "config.hpp"
+#include "firewall.hpp"
 
 #include <nstl/logging.hpp>
 #include <nstl/exception.hpp>
+#include <nstl/ntfy.hpp>
 
 #include <nlohmann/json.hpp>
+
+#include <boost/algorithm/string.hpp>
 
 #include <fstream>
 #include <type_traits>
 
 namespace nstl::ddns
 {
+namespace
+{
+bool load_string_opt(const nlohmann::json& val_, const std::string_view key_, std::string& tgt_)
+{
+    if (const auto itr = val_.find(key_); itr != val_.end())
+    {
+        NSTL2_THROW_EXCEPTION_IF(!itr->is_string(), key_ << " expected to be string");
+        tgt_ = itr->get<nlohmann::json::string_t>();
+        return true;
+    }
+    return false;
+}
+
+net::IpClass parse_ip_class(const nlohmann::json& val_)
+{
+    if (val_.is_string())
+    {
+        const auto& value = val_.get_ref<const nlohmann::json::string_t&>();
+        if (value == "ip4")
+        {
+            return nstl::net::IpClass::Ipv4;
+        }
+        else if (value == "ip6")
+        {
+            return nstl::net::IpClass::Ipv6;
+        }
+        else if (value == "all")
+        {
+            return nstl::net::IpClass::IpvAll;
+        }
+        else
+        {
+            NSTL2_THROW_EXCEPTION(value << " is invalid IP class value");
+        }
+    }
+    else if (val_.is_number_unsigned())
+    {
+        const auto value = val_.get<nlohmann::json::number_unsigned_t>();
+        if (value == 4)
+        {
+            return net::IpClass::Ipv4;
+        }
+        else if (value == 6)
+        {
+            return net::IpClass::Ipv6;
+        }
+        else
+        {
+            NSTL2_THROW_EXCEPTION(value << " is invalid IP class value");
+        }
+    }
+    else
+    {
+        NSTL2_THROW_EXCEPTION("type expected to be string or integer");
+    }
+}
+
+std::optional<std::uint32_t> parse_range_opt(const nlohmann::json& src_, const std::string_view key_, const net::IpClass ip_class_)
+{
+    if (const auto ritr = src_.find(key_); ritr != src_.end())
+    {
+        NSTL2_THROW_EXCEPTION_IF(!ritr->is_number_unsigned(), key_ << " expected to be unsigned integer");
+        const auto mask_val = ritr->get<nlohmann::json::number_unsigned_t>();
+        switch (ip_class_)
+        {
+        case net::IpClass::Ipv4:
+            NSTL2_THROW_EXCEPTION_IF(net::ipv4_size * net::bits_in_byte < mask_val,
+                                     mask_val << " is not valid mask for IPv4");
+            return static_cast<std::uint32_t>(mask_val);
+        case net::IpClass::Ipv6:
+            NSTL2_THROW_EXCEPTION_IF(net::ipv6_size * net::bits_in_byte < mask_val,
+                                     mask_val << " is not valid mask for IPv6");
+            return static_cast<std::uint32_t>(mask_val);
+        case net::IpClass::IpvAll:
+        default:
+            NSTL2_THROW_EXCEPTION("Invalid IP class");
+        }
+    }
+    return std::nullopt;
+}
+}
 
 config::config() = default;
 
@@ -25,42 +110,8 @@ config::config(const nlohmann::json& src_)
     // ip class
     if (const auto citr = src_.find("type"); citr != src_.end())
     {
-        if (citr->is_string())
-        {
-            const auto& value = citr->get_ref<const nlohmann::json::string_t&>();
-            if (value == "ip4")
-            {
-                this->ip_class = nstl::net::IpClass::Ipv4;
-            }
-            else if (value == "ip6")
-            {
-                this->ip_class = nstl::net::IpClass::Ipv6;
-            }
-            else
-            {
-                NSTL2_THROW_EXCEPTION(value << " is invalid IP class value");
-            }
-        }
-        else if (citr->is_number_unsigned())
-        {
-            const auto value = citr->get<nlohmann::json::number_unsigned_t>();
-            if (value == 4)
-            {
-                this->ip_class = net::IpClass::Ipv4;
-            }
-            else if (value == 6)
-            {
-                this->ip_class = net::IpClass::Ipv6;
-            }
-            else
-            {
-                NSTL2_THROW_EXCEPTION(value << " is invalid IP class value");
-            }
-        }
-        else
-        {
-            NSTL2_THROW_EXCEPTION("type expected to be string or integer");
-        }
+        this->ip_class = parse_ip_class(*citr);
+        NSTL2_THROW_EXCEPTION_IF(this->ip_class == net::IpClass::IpvAll, "IpvAll not supported here");
     }
     // ddns_names
     if (const auto ditr = src_.find("ddns"); ditr != src_.end())
@@ -93,27 +144,7 @@ config::config(const nlohmann::json& src_)
         }
     }
     // range
-    if (const auto ritr = src_.find("range"); ritr != src_.end())
-    {
-        NSTL2_THROW_EXCEPTION_IF(!ritr->is_number_unsigned(), "range expected to be unsigned integer");
-        const auto mask_val = ritr->get<nlohmann::json::number_unsigned_t>();
-        switch (this->ip_class)
-        {
-        case net::IpClass::Ipv4:
-            NSTL2_THROW_EXCEPTION_IF(net::ipv4_size * net::bits_in_byte < mask_val,
-                                     mask_val << " is not valid mask for IPv4");
-            this->range = static_cast<std::uint32_t>(mask_val);
-            break;
-        case net::IpClass::Ipv6:
-            NSTL2_THROW_EXCEPTION_IF(net::ipv6_size * net::bits_in_byte < mask_val,
-                                     mask_val << " is not valid mask for IPv6");
-            this->range = static_cast<std::uint32_t>(mask_val);
-            break;
-        case net::IpClass::IpvAll:
-        default:
-            NSTL2_THROW_EXCEPTION("Invalid IP class");
-        }
-    }
+    this->range = parse_range_opt(src_, "range", this->ip_class);
     // enabled
     if (const auto eitr = src_.find("enabled"); eitr != src_.end())
     {
@@ -139,14 +170,44 @@ void config::reset()
 
 bool config::valid() const { return !this->table.empty() && !this->ddns_names.empty(); }
 
-std::pair<configs, custom_dns> parse_file(const std::filesystem::path& filepath_)
+notify_cfg::notify_cfg() = default;
+
+notify_cfg::notify_cfg(const nlohmann::json& src_)
+{
+    NSTL2_THROW_EXCEPTION_IF(!src_.is_object(), "json expected to be object");
+    load_string_opt(src_, "title", this->title);
+    load_string_opt(src_, "body", this->body);
+    load_string_opt(src_, "token", this->token);
+    load_string_opt(src_, "topic", this->topic);
+    if (const auto citr = src_.find("type"); citr != src_.end())
+    {
+        this->ip_class = parse_ip_class(*citr);
+    }
+    this->range4 = parse_range_opt(src_, "range4", net::IpClass::Ipv4);
+    this->range6 = parse_range_opt(src_, "range6", net::IpClass::Ipv6);
+}
+
+void notify_cfg::reset()
+{
+    this->title.clear();
+    this->body.clear();
+    this->token.clear();
+    this->topic.clear();
+    this->ip_class = net::IpClass::IpvAll;
+    this->range4.reset();
+    this->range6.reset();
+}
+
+bool notify_cfg::valid() const { return !this->title.empty() && !this->body.empty() && !this->topic.empty(); }
+
+std::tuple<configs, ntfy_configs, custom_dns> parse_file(const std::filesystem::path& filepath_)
 {
     std::ifstream file{ filepath_ };
     const auto payload = nlohmann::json::parse(file);
     return parse_payload(payload);
 }
 
-std::pair<configs, custom_dns> parse_payload(std::string_view payload_)
+std::tuple<configs, ntfy_configs, custom_dns> parse_payload(std::string_view payload_)
 {
     const auto payload = nlohmann::json::parse(payload_);
     return parse_payload(payload);
@@ -169,11 +230,13 @@ struct ip_push_visitor
 };
 } // namespace
 
-std::pair<configs, custom_dns> parse_payload(const nlohmann::json& src_)
+std::tuple<configs, ntfy_configs, custom_dns> parse_payload(const nlohmann::json& src_)
 {
     NSTL2_THROW_EXCEPTION_IF(!src_.is_object(), "json expected to be object");
-    custom_dns servers;
     configs items;
+    ntfy_configs notifies;
+    custom_dns servers;
+
     if (const auto ditr = src_.find("dns"); ditr != src_.end())
     {
         NSTL2_THROW_EXCEPTION_IF(!ditr->is_array(), "dns expected to be array");
@@ -198,7 +261,20 @@ std::pair<configs, custom_dns> parse_payload(const nlohmann::json& src_)
             NSTL2_THROW_EXCEPTION_IF(!helper.first->second.valid(), itr.key() << " is not valid");
         }
     }
-    return std::make_pair(std::move(items), std::move(servers));
+
+    if (const auto nitr = src_.find("notify"); nitr != src_.end())
+    {
+        NSTL2_THROW_EXCEPTION_IF(!nitr->is_object(), "notify expected to be object");
+        items.reserve(nitr->size());
+        for (auto itr = nitr->begin(); itr != nitr->end(); ++itr)
+        {
+            const auto helper = notifies.try_emplace(itr.key(), itr.value());
+            NSTL2_THROW_EXCEPTION_IF(!helper.second, itr.key() << " duplicated");
+            NSTL2_THROW_EXCEPTION_IF(!helper.first->second.valid(), itr.key() << " is not valid");
+        }
+    }
+
+    return std::make_tuple(std::move(items), std::move(notifies), std::move(servers));
 }
 
 namespace
@@ -227,6 +303,49 @@ struct ip_visitor
 net::ip_range_gen config::apply_mask(const net::ip_addr_gen& ip_) const
 {
     return std::visit(ip_visitor{ .range = this->range, .ip_class = this->ip_class }, ip_);
+}
+
+namespace
+{
+struct range_visitor
+{
+    const notify_cfg* cfg;
+
+    net::ip_range_gen operator()(const net::ipv4_addr& ip_) const
+    {
+        return net::ipv4_range{ ip_, cfg->range4.value_or(net::ipv4_range::maximum_mask_size) };
+    }
+
+    net::ip_range_gen operator()(const net::ipv6_addr& ip_) const
+    {
+        return net::ipv6_range{ ip_, cfg->range4.value_or(net::ipv6_range::maximum_mask_size) };
+    }
+};
+}
+
+void notify_cfg::apply(const std::vector<net::ip_addr_gen>& values_,
+    const std::function<void(const net::ip_range_gen& range_)>& func_) const
+{
+    NSTL2_THROW_EXCEPTION_IF(!func_, "function must be set");
+    for (const auto& item : values_)
+    {
+        const auto ip_range = std::visit(range_visitor{ .cfg = this }, item);
+        func_(ip_range);
+    }
+}
+
+void notify_cfg::notify(const std::string& name_,const std::span<const net::ip_range_gen> from_,
+                        const std::span<const net::ip_range_gen> to_) const
+{
+    const auto from_str = ranges_to_string(from_);
+    const auto to_str = ranges_to_string(to_);
+    auto message = boost::replace_all_copy(body, "{name}", name_);
+
+    boost::replace_all(message, "{from}", from_str);
+    boost::replace_all(message, "{to}", to_str);
+
+    ntfy::ntfy target{ token };
+    target.message(topic, message, topic);
 }
 
 } // namespace nstl::ddns

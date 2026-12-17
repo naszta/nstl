@@ -13,6 +13,7 @@
 using nstl::ddns::config;
 using nstl::ddns::configs;
 using nstl::ddns::custom_dns;
+using nstl::ddns::ntfy_configs;
 using nstl::ddns::parse_file;
 using nstl::ddns::parse_payload;
 using nstl::net::IpClass;
@@ -318,9 +319,9 @@ constexpr std::string_view sample_payload = R"({ "items": {
 }
 })";
 
-void check_sample(const std::pair<configs, custom_dns>& cfgs_)
+void check_sample(const std::tuple<configs, ntfy_configs, custom_dns>& cfgs_)
 {
-    const auto& cfgs = cfgs_.first;
+    const auto& cfgs = std::get<0>(cfgs_);
     ASSERT_EQ(cfgs.size(), 2u);
     const auto home = cfgs.find("home");
     ASSERT_NE(home, cfgs.end());
@@ -344,7 +345,7 @@ TEST(DdnsParse, PayloadString) { check_sample(parse_payload(sample_payload)); }
 
 TEST(DdnsParse, PayloadJson) { check_sample(parse_payload(nlohmann::json::parse(sample_payload))); }
 
-TEST(DdnsParse, EmptyObject) { EXPECT_TRUE(parse_payload(std::string_view{ "{}" }).first.empty()); }
+TEST(DdnsParse, EmptyObject) { EXPECT_TRUE(std::get<0>(parse_payload(std::string_view{ "{}" })).empty()); }
 
 TEST(DdnsParse, NotAnObject)
 {

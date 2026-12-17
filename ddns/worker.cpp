@@ -28,23 +28,20 @@ rule_applier applier_factory(const bool dry_run_)
 {
     auto ptr = firewall_factory(dry_run_);
     NSTL2_THROW_EXCEPTION_IF(!ptr || !ptr->valid(), "NFT target is not valid");
-    return [ptr = std::move(ptr)](const std::string& name_, const std::string& table_, const ip_addresses& addresses_) -> bool
-    {
-       return ptr->execute(name_, table_, addresses_);
-    };
+    return [ptr = std::move(ptr)](const std::string& name_, const std::string& table_,
+                                  const ip_addresses& addresses_) -> bool
+    { return ptr->execute(name_, table_, addresses_); };
 }
 } // namespace
 
-worker::worker(configs configs_, custom_dns cdns_, const bool dry_run_)
-    : worker{ std::move(configs_), std::move(cdns_), applier_factory(dry_run_) }
+worker::worker(configs configs_, ntfy_configs ntfies_, custom_dns cdns_, const bool dry_run_)
+    : worker{ std::move(configs_), std::move(ntfies_), std::move(cdns_), applier_factory(dry_run_) }
 {
 }
 
-worker::worker(configs configs_, custom_dns cdns_, rule_applier applier_)
-    : _configs{ std::move(configs_) }
-    , _applier{ std::move(applier_) }
-    , _cache{64}
-    , _regular_log{ std::chrono::steady_clock::now() }
+worker::worker(configs configs_, ntfy_configs ntfies_, custom_dns cdns_, rule_applier applier_)
+    : _configs{ std::move(configs_) }, _ntfies{ std::move(ntfies_) }, _applier{ std::move(applier_) }, _cache{ 64 },
+      _regular_log{ std::chrono::steady_clock::now() }
 {
     if (!cdns_.empty())
     {
@@ -96,7 +93,8 @@ bool worker::names_item::check_item(const std::string& name_, const config& cfg_
     const auto othr_str = ranges_to_string(other);
     const auto addr_str = ranges_to_string(addresses);
 
-    NSTL_INFO(name_ << ": addresses updated from [" << othr_str << "] to [" << addr_str << "]" << (expired_ ? " expired" : ""));
+    NSTL_INFO(name_ << ": addresses updated from [" << othr_str << "] to [" << addr_str << "]"
+                    << (expired_ ? " expired" : ""));
     if (apply_(name_, cfg_.table, addresses))
     {
         state = State::Ready;
@@ -120,6 +118,49 @@ void worker::_check_items()
             accessor->second.check_item(name, config, _applier, _cfg, expired);
         }
     }
+
+    for (const auto& [name, ntfy] : _ntfies)
+    {
+        this->_check_ntfy_item(name, ntfy);
+    }
+}
+
+void worker::_check_ntfy_item(const std::string& name_, const notify_cfg& cfg_)
+{
+    const auto resolved = nstl::net::ips_name(name_, cfg_.ip_class, _cfg);
+    std::optional<ip_addresses> items;
+    if (resolved)
+    {
+        items.emplace();
+        cfg_.apply(resolved.value(), [&items](const net::ip_range_gen& range_) { items->insert(range_); });
+    }
+
+    checked_addresses::accessor accessor;
+    if (_check_addresses.insert(accessor, name_))
+    {
+        const auto items_str = items.has_value() ? ranges_to_string(items.value()) : std::string{};
+        NSTL_INFO("DNS_CHECK: " << name_ << " registered as [" << items_str << ']');
+        accessor->second = std::move(items);
+    }
+    else if (!items.has_value())
+    {
+        return;
+    }
+    else if (!accessor->second.has_value())
+    {
+        accessor->second = std::move(items);
+        return;
+    }
+    else if (accessor->second != items)
+    {
+        const auto current_str = ranges_to_string(accessor->second.value());
+        const auto items_str = ranges_to_string(items.value());
+        NSTL_INFO("DNS_CHECK: " << name_ << " changed from [" << current_str << "] to [" << items_str << ']');
+        cfg_.notify(name_, accessor->second.value(), items.value());
+        accessor->second = std::move(items);
+    }
+    NSTL_DEBUG("DNS_CHECK: " << name_ << ": addresses has't been changed");
+    NSTL_INFO_THROTTLED(std::chrono::hours{ 1 }, "DNS_CHECK: " << name_ << " checked. This is the hourly control log");
 }
 
 void worker::_logging()
@@ -154,7 +195,7 @@ bool worker::start(const std::chrono::nanoseconds period_)
                                        this->_logging();
                                        std::this_thread::sleep_for(period_);
                                    }
-            } };
+                               } };
         return true;
     }
     return false;

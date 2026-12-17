@@ -1,12 +1,12 @@
 SET(ddnsHdrs
   config.hpp
-  nft.hpp
+  firewall.hpp
   worker.hpp
 )
 
 SET(ddnsSrcs
   config.cpp
-  nft.cpp
+  firewall.cpp
   worker.cpp
 )
 
@@ -31,6 +31,7 @@ set_target_properties(nstlddns PROPERTIES
 
 set(nstlddns_dependencies
   nstllib
+  ntfylib
   TBB::tbb
   nlohmann_json::nlohmann_json
   Boost::headers
@@ -42,7 +43,7 @@ if(LINUX)
 endif()
 
 TARGET_LINK_LIBRARIES(nstlddnslib PUBLIC ${nstlddns_dependencies})
-TARGET_LINK_LIBRARIES(nstlddns PRIVATE nstlddnslib ntfylib)
+TARGET_LINK_LIBRARIES(nstlddns PRIVATE nstlddnslib)
 
 ADD_SUBDIRECTORY(test)
 

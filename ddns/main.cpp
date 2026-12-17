@@ -23,7 +23,7 @@ int main(int argc_, char** argv_)
     bool show_help = false;
     bool dry_run = false;
     bool show_version = false;
-    bool json_log = true;
+    bool json_log = false;
     std::string config_file;
     std::string log_file;
 
@@ -34,7 +34,7 @@ int main(int argc_, char** argv_)
         "dry run")("verbose,v", po::bool_switch(&verbose)->implicit_value(true),
                    "Verbose logs")("help,h", po::bool_switch(&show_help)->implicit_value(true), "Show help")(
         "version", po::bool_switch(&show_version)->implicit_value(true),
-        "Show version")("json,j", po::value(&json_log), "json logging");
+        "Show version")("json,j", po::value(&json_log)->implicit_value(true), "json logging");
     po::variables_map vm;
     try
     {
@@ -64,7 +64,7 @@ int main(int argc_, char** argv_)
     nstl::log_rotate(log_file);
     const auto logger = log_file.empty() ? nstl::log::Logger{ level } : nstl::log::Logger{ log_file, level };
 
-    auto [configs, cdns] = nstl::ddns::parse_file(config_file);
+    auto [configs, ntfies, cdns] = nstl::ddns::parse_file(config_file);
     if (configs.empty())
     {
         std::cerr << "empty config" << std::endl;
@@ -73,7 +73,7 @@ int main(int argc_, char** argv_)
 
     NSTL_INFO("Binary version: " << nstl::version());
 
-    nstl::ddns::worker runner{ std::move(configs), std::move(cdns), dry_run };
+    nstl::ddns::worker runner{ std::move(configs), std::move(ntfies), std::move(cdns), dry_run };
     nstl::SignalBarrier barrier;
     runner.start();
     barrier.wait();

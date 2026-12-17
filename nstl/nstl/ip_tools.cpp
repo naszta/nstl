@@ -97,9 +97,8 @@ std::uint32_t parse_mask(const std::string_view number_)
 }
 
 template <size_t ip_size>
-std::optional<std::uint32_t> parse_range_t(const std::string_view text_,
-    const std::span<std::uint8_t, ip_size> ip_,
-    const std::span<std::uint8_t, ip_size> mask_)
+std::optional<std::uint32_t> parse_range_t(const std::string_view text_, const std::span<std::uint8_t, ip_size> ip_,
+                                           const std::span<std::uint8_t, ip_size> mask_)
 {
     static_assert(ip_size == ipv4_size || ip_size == ipv6_size, "Only 4 and 16 bytes IPs supported");
     const auto pos = text_.find('/');
@@ -203,7 +202,7 @@ ipv4_addr::~ipv4_addr() noexcept = default;
 
 ipv4_addr::ipv4_addr(const ipv4_addr& other_) noexcept { std::memcpy(_addr, other_._addr, ipv4_size); }
 
-ipv4_addr& ipv4_addr::operator= (const ipv4_addr& other_) noexcept
+ipv4_addr& ipv4_addr::operator=(const ipv4_addr& other_) noexcept
 {
     if (this != &other_)
     {
@@ -282,22 +281,15 @@ ipv4_addr operator&(const ipv4_addr& l_, const ipv4_addr& r_)
     return retval;
 }
 
-bool operator==(const ipv4_addr& l_, const ipv4_addr& r_)
-{
-    return std::memcmp(l_._addr, r_._addr, ipv4_size) == 0;
-}
+bool operator==(const ipv4_addr& l_, const ipv4_addr& r_) { return std::memcmp(l_._addr, r_._addr, ipv4_size) == 0; }
 
-bool operator<(const ipv4_addr& l_, const ipv4_addr& r_)
-{
-    return std::memcmp(l_._addr, r_._addr, ipv4_size) < 0;
-}
+bool operator<(const ipv4_addr& l_, const ipv4_addr& r_) { return std::memcmp(l_._addr, r_._addr, ipv4_size) < 0; }
 
 std::ostream& operator<<(std::ostream& os_, const ipv4_addr& ip_) { return ip_.to_stream(os_); }
 
 ipv4_range::ipv4_range() : ip{}, mask{ std::uint32_t{ 0 } } {}
 
-ipv4_range::ipv4_range(const std::string_view range_, const bool init_)
-    : mask{ std::uint32_t{ 0 } }, init{ init_ }
+ipv4_range::ipv4_range(const std::string_view range_, const bool init_) : mask{ std::uint32_t{ 0 } }, init{ init_ }
 {
     std::array<std::uint8_t, ipv4_size> buffer;
     const auto res = parse_range_t(range_, ipv4_span{ ip._addr }, ipv4_span{ buffer });
@@ -341,7 +333,7 @@ struct mask_end_v4_visitor
 
     ipv4_addr operator()(const ipv4_addr& mask_) const { return mask_ & ip; }
 };
-}
+} // namespace
 
 bool ipv4_range::contains(const ipv4_addr& ip_) const
 {
@@ -364,8 +356,7 @@ ipv6_addr::ipv6_addr() { std::memset(_addr, 0, ipv6_size); }
 
 ipv6_addr::ipv6_addr(const std::string_view ip_)
 {
-    NSTL2_THROW_EXCEPTION_IF(!parse_ip_address_t(ip_, ipv6_span{ _addr }),
-                             ip_ << " cannot be parsed as IPv6 address");
+    NSTL2_THROW_EXCEPTION_IF(!parse_ip_address_t(ip_, ipv6_span{ _addr }), ip_ << " cannot be parsed as IPv6 address");
 }
 
 ipv6_addr::ipv6_addr(const sockaddr_in6* src_)
@@ -470,9 +461,8 @@ bool ipv6_addr::dump(sockaddr_in6* tgt_, std::uint16_t port_) const
 
 bool ipv6_addr::is_full() const
 {
-    constexpr std::array<std::uint8_t, ipv6_size> full_val{
-        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
-    };
+    constexpr std::array<std::uint8_t, ipv6_size> full_val{ 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                                                            0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
     return std::memcmp(_addr, full_val.data(), ipv6_size) == 0;
 }
 
@@ -500,15 +490,9 @@ ipv6_addr operator&(const ipv6_addr& l_, const ipv6_addr& r_)
     return retval;
 }
 
-bool operator==(const ipv6_addr& l_, const ipv6_addr& r_)
-{
-    return std::memcmp(l_._addr, r_._addr, ipv6_size) == 0;
-}
+bool operator==(const ipv6_addr& l_, const ipv6_addr& r_) { return std::memcmp(l_._addr, r_._addr, ipv6_size) == 0; }
 
-bool operator<(const ipv6_addr& l_, const ipv6_addr& r_)
-{
-    return std::memcmp(l_._addr, r_._addr, ipv6_size) < 0;
-}
+bool operator<(const ipv6_addr& l_, const ipv6_addr& r_) { return std::memcmp(l_._addr, r_._addr, ipv6_size) < 0; }
 
 std::ostream& operator<<(std::ostream& os_, const ipv6_addr& ip_) { return ip_.to_stream(os_); }
 
@@ -561,7 +545,7 @@ struct mask_end_v6_visitor
 
 bool ipv6_range::contains(const ipv6_addr& ip_) const
 {
-    const auto part_ip = std::visit(mask_end_v6_visitor{ .ip=ip_ }, mask);
+    const auto part_ip = std::visit(mask_end_v6_visitor{ .ip = ip_ }, mask);
     if (init)
     {
         return part_ip == this->ip;
@@ -702,7 +686,7 @@ std::variant<std::monostate, ipv4_range, ipv6_range> parse_ip_range(const std::s
     const auto pos = range_.find('/');
     const auto mask_part = pos == std::string_view::npos ? std::string_view{} : range_.substr(pos + 1);
     const auto ip_address = parse_ip_address(range_.substr(0, pos));
-        
+
     return std::visit(parse_range_visitor{ .mask_part = mask_part }, ip_address);
 }
 
@@ -752,13 +736,13 @@ struct ip4_visitor
     bool operator()(const ipv4_addr& ip_) const { return address == ip_; }
     bool operator()(const ipv6_addr&) const { return false; }
 };
-}
+} // namespace
 
 bool contains(const std::span<const ip_addr_gen> ips_, const ipv4_addr& ip_)
 {
     const ip4_visitor visitor{ .address = ip_ };
-    return std::ranges::find_if(ips_, [&visitor](const ip_addr_gen& gen_)
-                                { return std::visit(visitor, gen_); }) != ips_.end();
+    return std::ranges::find_if(ips_, [&visitor](const ip_addr_gen& gen_) { return std::visit(visitor, gen_); }) !=
+           ips_.end();
 }
 
 namespace
@@ -769,13 +753,13 @@ struct ip6_visitor
     bool operator()(const ipv4_addr&) const { return false; }
     bool operator()(const ipv6_addr& ip_) const { return address == ip_; }
 };
-}
+} // namespace
 
 bool contains(const std::span<const ip_addr_gen> ips_, const ipv6_addr& ip_)
 {
     const ip6_visitor visitor{ .address = ip_ };
-    return std::ranges::find_if(ips_, [&visitor](const ip_addr_gen& gen_)
-                                { return std::visit(visitor, gen_); }) != ips_.end();
+    return std::ranges::find_if(ips_, [&visitor](const ip_addr_gen& gen_) { return std::visit(visitor, gen_); }) !=
+           ips_.end();
 }
 
 namespace
@@ -787,15 +771,16 @@ struct ip_gen_visitor
     bool operator()(const nstl::net::ipv4_addr& ip_) const { return contains(ips, ip_); }
     bool operator()(const nstl::net::ipv6_addr& ip_) const { return contains(ips, ip_); }
 };
+} // namespace
+
+bool contains(std::span<const ip_addr_gen> ips_, const ip_addr_gen& ip_)
+{
+    return std::visit(ip_gen_visitor{ .ips = ips_ }, ip_);
 }
-
-bool contains(std::span<const ip_addr_gen> ips_, const ip_addr_gen& ip_) { return std::visit(ip_gen_visitor{.ips = ips_}, ip_); }
-
 
 namespace
 {
-template <std::uint32_t max_mask>
-struct mask_os_visitor
+template <std::uint32_t max_mask> struct mask_os_visitor
 {
     std::ostream& os;
     bool number;
@@ -829,7 +814,7 @@ struct mask_os_visitor
         return os;
     }
 };
-}
+} // namespace
 
 std::ostream& to_stream(std::ostream& os_, const ipv4_range& range_, const bool mask_)
 {
@@ -853,11 +838,11 @@ struct range_os_visitor
     std::ostream& operator()(const ipv4_range& range_) const { return to_stream(os, range_, mask); }
     std::ostream& operator()(const ipv6_range& range_) const { return to_stream(os, range_, mask); }
 };
-}
+} // namespace
 
 std::ostream& gen_to_stream(std::ostream& os_, const ip_range_gen& range_, const bool mask_)
 {
-    return std::visit(range_os_visitor{.os = os_, .mask = mask_}, range_);
+    return std::visit(range_os_visitor{ .os = os_, .mask = mask_ }, range_);
 }
 
 bool range_less::operator()(const ipv4_range& l_, const ipv4_range& r_) const { return l_ < r_; }
@@ -880,9 +865,9 @@ struct ipv6_mask_equal
 
     bool operator()(const ipv6_addr& mask_) const { return ip == mask_; }
 };
-}
+} // namespace
 
-bool operator==(const ipv6_mask_type& l_, const ipv6_addr& r_) { return std::visit(ipv6_mask_equal{.ip = r_}, l_); }
+bool operator==(const ipv6_mask_type& l_, const ipv6_addr& r_) { return std::visit(ipv6_mask_equal{ .ip = r_ }, l_); }
 
 bool operator==(const ipv6_addr& l_, const ipv6_mask_type& r_) { return std::visit(ipv6_mask_equal{ .ip = l_ }, r_); }
 
@@ -907,12 +892,11 @@ bool operator==(const ipv4_addr& l_, const ipv4_mask_type& r_) { return std::vis
 
 namespace
 {
-template <class OperT>
-struct ip_mask_compare
+template <class OperT> struct ip_mask_compare
 {
     OperT oper;
 
-// common
+    // common
     bool operator()(const std::uint32_t l_, const std::uint32_t r_) const { return oper(l_, r_); }
     // IPv4
     bool operator()(const std::uint32_t l_, const ipv4_addr& r_) const
@@ -939,7 +923,7 @@ struct ip_mask_compare
     }
     bool operator()(const ipv6_addr& l_, const ipv6_addr& r_) const { return oper(l_, r_); }
 };
-}
+} // namespace
 
 bool equal(const ipv4_mask_type& l_, const ipv4_mask_type& r_)
 {

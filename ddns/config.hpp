@@ -27,14 +27,13 @@ struct config
     void reset();
     bool valid() const;
 
-    std::string apply_mask(const net::ip_addr_gen& ip_) const;
+    net::ip_range_gen apply_mask(const net::ip_addr_gen& ip_) const;
 
     bool enabled{ true };
     std::string table;
     nstl::net::IpClass ip_class{ nstl::net::IpClass::Ipv4 };
     ddns_names_t ddns_names;
-    std::uint8_t range{ 0 };
-    std::variant<std::monostate, net::ipv4_addr, net::ipv6_addr> mask;
+    std::optional<std::uint32_t> range;
     std::chrono::milliseconds period{ std::chrono::milliseconds::zero() };
 };
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <nstl/ip_tools.hpp>
+
 #include "config.hpp"
 
 #include <oneapi/tbb/concurrent_hash_map.h>
@@ -10,6 +12,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <span>
 #include <thread>
 
 namespace nstl::net
@@ -21,7 +24,7 @@ namespace nstl::ddns
 {
 using time_point = std::chrono::steady_clock::time_point;
 
-using ip_addresses = boost::container::flat_set<std::string, std::less<>>;
+using ip_addresses = boost::container::flat_set<net::ip_range_gen, net::range_less>;
 
 using rule_applier =
     std::function<bool(const std::string& name_, const std::string& table_, const ip_addresses& addresses_)>;

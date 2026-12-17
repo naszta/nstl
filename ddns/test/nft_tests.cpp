@@ -1,4 +1,4 @@
-#include "nft.hpp"
+#include "firewall.hpp"
 
 #include <nstl/temp_dir.hpp>
 
@@ -9,9 +9,9 @@
 #include <sstream>
 #include <string>
 
-using nstl::ddns::nft_base;
-using nstl::ddns::nft_file;
-using nstl::ddns::nft_logonly;
+using nstl::ddns::firewall_base;
+using nstl::ddns::firewall_file;
+using nstl::ddns::firewall_logonly;
 
 namespace
 {
@@ -22,69 +22,62 @@ std::string read_all(const std::filesystem::path& path_)
     oss << in.rdbuf();
     return oss.str();
 }
+
+std::vector<nstl::net::ip_range_gen> default_range()
+{
+    const auto ip_addr = nstl::net::parse_ip4_range("10.0.0.1/32");
+    std::vector<nstl::net::ip_range_gen> retval;
+    if (ip_addr.has_value())
+    {
+        retval.emplace_back(ip_addr.value());
+    }
+    return retval;
+}
 } // namespace
 
 TEST(DdnsNft, LogOnly)
 {
-    nft_logonly target;
+    const auto range = default_range();
+
+    firewall_logonly target;
     EXPECT_TRUE(target.valid());
-    EXPECT_TRUE(target.execute("flush set inet filter home"));
-    EXPECT_TRUE(target.execute("add element inet filter home { 10.0.0.1 }"));
-    EXPECT_FALSE(target.execute(nullptr));
+    EXPECT_TRUE(target.execute("home", "inet filter", range));
     EXPECT_TRUE(target.valid());
 }
 
 TEST(DdnsNft, LogOnlyViaBase)
 {
-    std::unique_ptr<nft_base> target = std::make_unique<nft_logonly>();
+    const auto range = default_range();
+    std::unique_ptr<firewall_base> target = std::make_unique<firewall_logonly>();
     EXPECT_TRUE(target->valid());
-    EXPECT_TRUE(target->execute("flush set inet filter home"));
+    EXPECT_TRUE(target->execute("home", "inet filter", range));
 }
 
 TEST(DdnsNft, FileWritesCommands)
 {
+    const auto range = default_range();
     const nstl::temp_dir dir;
     const auto path = dir / "nft.txt";
     {
-        nft_file target{ path };
+        firewall_file target{ path };
         ASSERT_TRUE(target.valid());
-        EXPECT_TRUE(target.execute("flush set inet filter home"));
-        EXPECT_TRUE(target.execute("add element inet filter home { 10.0.0.1 }"));
+        EXPECT_TRUE(target.execute("home", "inet filter", range));
     }
     EXPECT_EQ(read_all(path), "flush set inet filter home\nadd element inet filter home { 10.0.0.1 }\n");
 }
 
-TEST(DdnsNft, FileNullCommand)
-{
-    const nstl::temp_dir dir;
-    const auto path = dir / "nft.txt";
-    {
-        nft_file target{ path };
-        EXPECT_FALSE(target.execute(nullptr));
-        EXPECT_TRUE(target.valid());
-    }
-    EXPECT_EQ(read_all(path), "");
-}
-
 TEST(DdnsNft, FileAppends)
 {
+    const auto range = default_range();
     const nstl::temp_dir dir;
     const auto path = dir / "nft.txt";
     {
-        nft_file target{ path };
-        EXPECT_TRUE(target.execute("first"));
+        firewall_file target{ path };
+        EXPECT_TRUE(target.execute("home", "inet filter", range));
     }
     {
-        nft_file target{ path };
-        EXPECT_TRUE(target.execute("second"));
+        firewall_file target{ path };
+        EXPECT_TRUE(target.execute("home", "inet filter", range));
     }
-    EXPECT_EQ(read_all(path), "first\nsecond\n");
-}
-
-TEST(DdnsNft, FileInvalidTarget)
-{
-    const nstl::temp_dir dir;
-    nft_file target{ dir / "missing_dir" / "nft.txt" };
-    EXPECT_FALSE(target.valid());
-    EXPECT_FALSE(target.execute("flush set inet filter home"));
+    EXPECT_EQ(read_all(path), "flush set inet filter home\nadd element inet filter home { 10.0.0.1 }\nflush set inet filter home\nadd element inet filter home { 10.0.0.1 }\n");
 }

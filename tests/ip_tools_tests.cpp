@@ -2,6 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <sstream>
+#include <vector>
+
 TEST(IpTools, Masking)
 {
     const auto long_test = nstl::net::parse_ip4_address("255.255.255.255");
@@ -66,4 +70,49 @@ TEST(IpTools, BasicCheck)
         EXPECT_EQ(ip4val->to_string(), "1.1.1.1");
         EXPECT_EQ(trickyptr6->to_string(), "::ffff:1.1.1.1");
     }
+}
+
+TEST(IpTools, RangeOrdering)
+{
+    using nstl::net::create_ipv6_mask;
+    using nstl::net::ip_range_gen;
+    using nstl::net::ipv4_range;
+    using nstl::net::ipv6_addr;
+    using nstl::net::ipv6_range;
+    using nstl::net::range_less;
+
+    const range_less lt;
+
+    // same address, different masks: exactly one direction must hold
+    const ipv6_range by_num{ ipv6_addr{ "::1" }, 64 };
+    const ipv6_range by_addr{ ipv6_addr{ "::1" }, create_ipv6_mask(32) };
+    EXPECT_TRUE(lt(by_addr, by_num));
+    EXPECT_FALSE(lt(by_num, by_addr));
+
+    // different addresses order by address regardless of mask
+    const ipv6_range low{ "2001:db8::/64" };
+    const ipv6_range high{ "2001:db9::/32" };
+    EXPECT_TRUE(lt(low, high));
+    EXPECT_FALSE(lt(high, low));
+
+    // IPv4 ranges sort before IPv6 ranges
+    const ip_range_gen v4{ ipv4_range{ "10.0.0.0/8" } };
+    const ip_range_gen v6{ low };
+    EXPECT_TRUE(lt(v4, v6));
+    EXPECT_FALSE(lt(v6, v4));
+
+    std::vector<ip_range_gen> values{ ipv6_range{ "2001:db8::/32" }, ipv6_range{ "2001:db9::/48" },
+                                      ipv6_range{ "2001:db8::/64" }, ipv4_range{ "10.0.0.0/8" },
+                                      ipv4_range{ "10.0.0.0/8" } };
+    std::ranges::sort(values, lt);
+    const auto last = std::unique(values.begin(), values.end(),
+                                  [&lt](const auto& l_, const auto& r_) { return !lt(l_, r_) && !lt(r_, l_); });
+    EXPECT_EQ(std::distance(values.begin(), last), 4);
+}
+
+TEST(IpTools, RangeToStreamPrefix)
+{
+    std::ostringstream oss;
+    nstl::net::to_stream(oss, nstl::net::ipv4_range{ "192.168.1.0/255.255.255.0" }, true);
+    EXPECT_EQ(oss.str(), "192.168.1.0/24");
 }

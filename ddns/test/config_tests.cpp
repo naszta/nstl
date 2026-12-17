@@ -38,6 +38,22 @@ nstl::net::ipv6_addr ip6(std::string_view text_)
     }
     return parsed.value();
 }
+
+struct range_visitor
+{
+    nstl::net::ip_range_gen operator()(std::monostate&&) const
+    { throw std::invalid_argument{ "bad ip" }; }
+
+    nstl::net::ip_range_gen operator()(nstl::net::ipv4_range&& ip_) const
+    { return std::move(ip_); }
+
+    nstl::net::ip_range_gen operator()(nstl::net::ipv6_range&& ip_) const { return std::move(ip_); }
+};
+
+nstl::net::ip_range_gen gen(std::string_view text_)
+{
+    return std::visit(range_visitor{}, nstl::net::parse_ip_range(text_));
+}
 } // namespace
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -51,8 +67,7 @@ TEST(DdnsConfig, DefaultConstructed)
     EXPECT_TRUE(cfg.table.empty());
     EXPECT_EQ(cfg.ip_class, IpClass::Ipv4);
     EXPECT_TRUE(cfg.ddns_names.empty());
-    EXPECT_EQ(cfg.range, 0);
-    EXPECT_TRUE(std::holds_alternative<std::monostate>(cfg.mask));
+    EXPECT_FALSE(cfg.range.has_value());
     EXPECT_FALSE(cfg.valid());
 }
 
@@ -76,7 +91,7 @@ TEST(DdnsConfig, Reset)
     EXPECT_TRUE(cfg.table.empty());
     EXPECT_EQ(cfg.ip_class, IpClass::Ipv4);
     EXPECT_TRUE(cfg.ddns_names.empty());
-    EXPECT_TRUE(std::holds_alternative<std::monostate>(cfg.mask));
+    EXPECT_FALSE(cfg.range.has_value());
     EXPECT_FALSE(cfg.valid());
 }
 
@@ -91,6 +106,7 @@ TEST(DdnsConfig, EmptyObject)
     EXPECT_TRUE(cfg.table.empty());
     EXPECT_EQ(cfg.ip_class, IpClass::Ipv4);
     EXPECT_TRUE(cfg.ddns_names.empty());
+    EXPECT_FALSE(cfg.range.has_value());
     EXPECT_FALSE(cfg.valid());
 }
 
@@ -113,8 +129,8 @@ TEST(DdnsConfig, FullConfig)
     EXPECT_EQ(*cfg.ddns_names.cbegin(), "a.example.com");
     EXPECT_EQ(*std::next(cfg.ddns_names.cbegin()), "b.example.com");
     EXPECT_EQ(cfg.range, 24);
-    ASSERT_TRUE(std::holds_alternative<nstl::net::ipv4_addr>(cfg.mask));
-    EXPECT_EQ(std::get<nstl::net::ipv4_addr>(cfg.mask), nstl::net::create_ipv4_mask(24));
+    ASSERT_TRUE(cfg.range.has_value());
+    EXPECT_EQ(cfg.range.value(), 24);
     EXPECT_TRUE(cfg.valid());
 }
 
@@ -178,11 +194,8 @@ TEST(DdnsConfig, RangeIpv4)
     {
         nlohmann::json src{ { "type", "ip4" }, { "range", bits } };
         const config cfg{ src };
+        ASSERT_TRUE(cfg.range.has_value()) << bits;
         EXPECT_EQ(cfg.range, bits);
-        ASSERT_TRUE(std::holds_alternative<nstl::net::ipv4_addr>(cfg.mask)) << bits;
-        EXPECT_EQ(std::get<nstl::net::ipv4_addr>(cfg.mask),
-                  nstl::net::create_ipv4_mask(static_cast<std::uint8_t>(bits)))
-            << bits;
     }
 }
 
@@ -192,11 +205,8 @@ TEST(DdnsConfig, RangeIpv6)
     {
         nlohmann::json src{ { "type", "ip6" }, { "range", bits } };
         const config cfg{ src };
+        ASSERT_TRUE(cfg.range.has_value()) << bits;
         EXPECT_EQ(cfg.range, bits);
-        ASSERT_TRUE(std::holds_alternative<nstl::net::ipv6_addr>(cfg.mask)) << bits;
-        EXPECT_EQ(std::get<nstl::net::ipv6_addr>(cfg.mask),
-                  nstl::net::create_ipv6_mask(static_cast<std::uint8_t>(bits)))
-            << bits;
     }
 }
 
@@ -204,7 +214,7 @@ TEST(DdnsConfig, RangeDefaultsToIpv4WhenTypeMissing)
 {
     const config cfg{ nlohmann::json::parse(R"({"range":16})") };
     EXPECT_EQ(cfg.ip_class, IpClass::Ipv4);
-    EXPECT_TRUE(std::holds_alternative<nstl::net::ipv4_addr>(cfg.mask));
+    EXPECT_TRUE(cfg.range.has_value());
     EXPECT_THROW(config{ nlohmann::json::parse(R"({"range":64})") }, nstl::exception);
 }
 
@@ -244,41 +254,41 @@ TEST(DdnsConfig, UnknownKeysIgnored)
 TEST(DdnsConfig, ApplyMaskNoMaskIpv4)
 {
     const config cfg;
-    EXPECT_EQ(cfg.apply_mask(ip4("192.168.1.42")), "192.168.1.42");
+    EXPECT_EQ(cfg.apply_mask(ip4("192.168.1.42")), gen("192.168.1.42"));
 }
 
 TEST(DdnsConfig, ApplyMaskNoMaskIpv6)
 {
     config cfg;
     cfg.ip_class = IpClass::Ipv6;
-    EXPECT_EQ(cfg.apply_mask(ip6("2001:db8::1")), "2001:db8::1");
+    EXPECT_EQ(cfg.apply_mask(ip6("2001:db8::1")), gen("2001:db8::1"));
 }
 
 TEST(DdnsConfig, ApplyMaskIpv4)
 {
     const config cfg24{ nlohmann::json::parse(R"({"type":"ip4","range":24})") };
-    EXPECT_EQ(cfg24.apply_mask(ip4("192.168.1.42")), "192.168.1.0/24");
+    EXPECT_EQ(cfg24.apply_mask(ip4("192.168.1.42")), gen("192.168.1.0/24"));
 
     const config cfg16{ nlohmann::json::parse(R"({"type":"ip4","range":16})") };
-    EXPECT_EQ(cfg16.apply_mask(ip4("10.20.30.40")), "10.20.0.0/16");
+    EXPECT_EQ(cfg16.apply_mask(ip4("10.20.30.40")), gen("10.20.0.0/16"));
 
     const config cfg32{ nlohmann::json::parse(R"({"type":"ip4","range":32})") };
-    EXPECT_EQ(cfg32.apply_mask(ip4("10.20.30.40")), "10.20.30.40/32");
+    EXPECT_EQ(cfg32.apply_mask(ip4("10.20.30.40")), gen("10.20.30.40/32"));
 
     const config cfg0{ nlohmann::json::parse(R"({"type":"ip4","range":0})") };
-    EXPECT_EQ(cfg0.apply_mask(ip4("10.20.30.40")), "0.0.0.0/0");
+    EXPECT_EQ(cfg0.apply_mask(ip4("10.20.30.40")), gen("0.0.0.0/0"));
 }
 
 TEST(DdnsConfig, ApplyMaskIpv6)
 {
     const config cfg64{ nlohmann::json::parse(R"({"type":"ip6","range":64})") };
-    EXPECT_EQ(cfg64.apply_mask(ip6("2001:db8:1:2:3:4:5:6")), "2001:db8:1:2::/64");
+    EXPECT_EQ(cfg64.apply_mask(ip6("2001:db8:1:2:3:4:5:6")), gen("2001:db8:1:2::/64"));
 
     const config cfg48{ nlohmann::json::parse(R"({"type":"ip6","range":48})") };
-    EXPECT_EQ(cfg48.apply_mask(ip6("2001:db8:1:2:3:4:5:6")), "2001:db8:1::/48");
+    EXPECT_EQ(cfg48.apply_mask(ip6("2001:db8:1:2:3:4:5:6")), gen("2001:db8:1::/48"));
 
     const config cfg128{ nlohmann::json::parse(R"({"type":"ip6","range":128})") };
-    EXPECT_EQ(cfg128.apply_mask(ip6("2001:db8::1")), "2001:db8::1/128");
+    EXPECT_EQ(cfg128.apply_mask(ip6("2001:db8::1")), gen("2001:db8::1/128"));
 }
 
 TEST(DdnsConfig, ApplyMaskSameSubnetCollapses)
@@ -318,12 +328,13 @@ void check_sample(const std::pair<configs, custom_dns>& cfgs_)
     EXPECT_EQ(home->second.ip_class, IpClass::Ipv4);
     EXPECT_EQ(home->second.ddns_names, nstl::ddns::ddns_names_t{ "home.example.com" });
     EXPECT_TRUE(home->second.enabled);
-    EXPECT_TRUE(std::holds_alternative<std::monostate>(home->second.mask));
+    EXPECT_FALSE(home->second.range.has_value());
 
     const auto office = cfgs.find("office");
     ASSERT_NE(office, cfgs.end());
     EXPECT_EQ(office->second.ip_class, IpClass::Ipv6);
     EXPECT_EQ(office->second.ddns_names.size(), 2u);
+    ASSERT_TRUE(office->second.range.has_value());
     EXPECT_EQ(office->second.range, 64);
     EXPECT_FALSE(office->second.enabled);
 }

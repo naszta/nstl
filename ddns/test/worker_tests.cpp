@@ -149,7 +149,10 @@ TEST(DdnsWorker, AppliesResolvedAddresses)
     ASSERT_EQ(calls.size(), 1u);
     EXPECT_EQ(calls[0].name, "home");
     EXPECT_EQ(calls[0].table, "inet filter");
-    EXPECT_EQ(calls[0].addresses, ip_addresses{ "127.0.0.1" });
+    ip_addresses res;
+    res.reserve(1);
+    res.emplace(nstl::net::parse_ip4_range("127.0.0.1").value());
+    EXPECT_EQ(calls[0].addresses, res);
 }
 
 TEST(DdnsWorker, AppliesMaskedAddresses)
@@ -158,14 +161,16 @@ TEST(DdnsWorker, AppliesMaskedAddresses)
     configs cfgs;
     auto cfg = make_config("inet filter", { "localhost" });
     cfg.range = 8;
-    cfg.mask = nstl::net::create_ipv4_mask(cfg.range);
     cfgs.emplace("home", std::move(cfg));
     worker w{ std::move(cfgs), custom_dns{}, rec.get() };
 
     ASSERT_TRUE(run_until(w, [&] { return rec.count() >= 1; }));
     const auto calls = rec.calls();
     ASSERT_EQ(calls.size(), 1u);
-    EXPECT_EQ(calls[0].addresses, ip_addresses{ "127.0.0.0/8" });
+    ip_addresses res;
+    res.reserve(1);
+    res.emplace(nstl::net::parse_ip4_range("127.0.0.1/8").value());
+    EXPECT_EQ(calls[0].addresses, res);
 }
 
 TEST(DdnsWorker, DuplicateNamesDeduplicated)
@@ -178,7 +183,10 @@ TEST(DdnsWorker, DuplicateNamesDeduplicated)
     ASSERT_TRUE(run_until(w, [&] { return rec.count() >= 1; }));
     const auto calls = rec.calls();
     ASSERT_EQ(calls.size(), 1u);
-    EXPECT_EQ(calls[0].addresses, ip_addresses{ "127.0.0.1" });
+    ip_addresses res;
+    res.reserve(1);
+    res.emplace(nstl::net::parse_ip4_range("127.0.0.1").value());
+    EXPECT_EQ(calls[0].addresses, res);
 }
 
 TEST(DdnsWorker, DisabledConfigSkipped)
@@ -228,10 +236,13 @@ TEST(DdnsWorker, FailedApplyIsRetried)
     const auto calls = rec.calls();
     // failures + the one successful apply, then no further calls
     ASSERT_EQ(calls.size(), failures + 1);
+    ip_addresses res;
+    res.reserve(1);
+    res.emplace(nstl::net::parse_ip4_range("127.0.0.1").value());
     for (const auto& call : calls)
     {
         EXPECT_EQ(call.name, "home");
-        EXPECT_EQ(call.addresses, ip_addresses{ "127.0.0.1" });
+        EXPECT_EQ(call.addresses, res);
     }
 }
 

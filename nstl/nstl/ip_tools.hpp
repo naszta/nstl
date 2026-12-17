@@ -142,7 +142,7 @@ struct ipv6_range
 
     ipv6_addr ip;
     ipv6_mask_type mask;
-    bool init{true};
+    bool init{ true };
 
     bool contains(const ipv6_addr& ip_) const;
 };
@@ -177,7 +177,6 @@ struct range_less
     bool operator()(const ipv4_range& l_, const ipv6_range& r_) const;
     bool operator()(const ipv6_range& l_, const ipv4_range& r_) const;
 };
-
 
 bool operator==(const ipv6_mask_type& l_, const ipv6_addr& r_);
 bool operator==(const ipv6_addr& l_, const ipv6_mask_type& r_);

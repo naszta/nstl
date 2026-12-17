@@ -48,11 +48,14 @@ class worker
         time_point last_apply;
     };
     using named_addresses = tbb::concurrent_hash_map<std::string, names_item>;
+    using checked_addresses = tbb::concurrent_hash_map<std::string, std::optional<ip_addresses>>;
 
     std::atomic_bool _enabled{ false };
     configs _configs;
+    ntfy_configs _ntfies;
     rule_applier _applier;
     named_addresses _cache;
+    checked_addresses _check_addresses;
     time_point _regular_log;
     std::shared_ptr<const net::dns_config> _cfg;
 
@@ -60,10 +63,11 @@ class worker
 
     void _check_items();
     void _logging();
+    void _check_ntfy_item(const std::string& name_, const notify_cfg& cfg_);
 
 public:
-    worker(configs configs_, custom_dns cdns_, bool dry_run_ = false);
-    worker(configs configs_, custom_dns cdns_, rule_applier applier_);
+    worker(configs configs_, ntfy_configs ntfies_, custom_dns cdns_, bool dry_run_ = false);
+    worker(configs configs_, ntfy_configs ntfies_, custom_dns cdns_, rule_applier applier_);
     ~worker();
     worker(const worker&) = delete;
     worker& operator=(const worker&) = delete;

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated into the build directory by nstl_coverage_target() -->
+<Configuration>
+  <CodeCoverage>
+    <Sources>
+      <Include>
+        <Source>^@_src_regex@\\.*</Source>
+      </Include>
+      <Exclude>
+        <Source>.*\\_deps\\.*</Source>
+        <Source>^@_src_regex@\\(.*\\)?tests?\\.*</Source>
+      </Exclude>
+    </Sources>
+  </CodeCoverage>
+</Configuration>

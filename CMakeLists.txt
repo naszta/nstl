@@ -26,6 +26,7 @@ nstl_strict_compiler_flags_directory()
 add_compile_definitions($<$<CONFIG:RELEASE>:NDEBUG>)
 
 enable_testing()
+nstl_coverage_target()
 
 ADD_SUBDIRECTORY(nstl)
 ADD_SUBDIRECTORY(ntfy)

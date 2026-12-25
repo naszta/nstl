@@ -151,6 +151,38 @@ TEST(RealIp, RealClientTest)
     ADD_FAILURE() << "no response from service in " << cycle_time.count() * cycle_time << " seconds";
 }
 
+TEST(RealIp, RealClientTestV6)
+{
+    constexpr int num_of_retries = 3;
+    constexpr std::chrono::seconds cycle_time{ 3 };
+
+    const auto udp_server = nstl::get_env_var("NSTL_REALIP_SRV_V6");
+    if (udp_server.empty())
+    {
+        GTEST_SKIP() << "NSTL_REALIP_SRV environment variable not set";
+    }
+    const auto collector = std::make_shared<result_collector>();
+
+    nstl::realip::client client{ udp_server, server_port,
+                                 [collector](const nstl::net::ip_addr_gen& ip_, std::chrono::nanoseconds /* latency_ */)
+                                 {
+                                     const auto ipstr = nstl::net::gen_to_string(ip_);
+                                     collector->result_arrived();
+                                     NSTL_INFO("Real IP is: " << ipstr);
+                                 },
+                                 nstl::net::IpClass::Ipv6 };
+
+    for (int retries = 0; retries < num_of_retries; ++retries)
+    {
+        EXPECT_TRUE(client.send());
+        if (collector->wait_for(cycle_time))
+        {
+            return;
+        }
+    }
+    ADD_FAILURE() << "no response from service in " << cycle_time.count() * cycle_time << " seconds";
+}
+
 TEST(RealIp, RateLimet)
 {
     auto ips_opt = nstl::net::ips_name(target_host, nstl::net::IpClass::Ipv4);

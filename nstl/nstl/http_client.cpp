@@ -124,11 +124,11 @@ Client::Client(const bool verbose_) : _curl{ ::curl_easy_init() }
 inline void Client::_assign(Client&& other_) noexcept
 {
     std::memcpy(_error.data(), other_._error.data(), _error.size());
-    ::curl_easy_setopt(_curl.get(), CURLOPT_ERRORBUFFER, _error.data());
     std::memset(other_._error.data(), 0, other_._error.size());
     _curl = std::move(other_._curl);
     _headers = std::move(other_._headers);
     _cbs = std::move(other_._cbs);
+    ::curl_easy_setopt(_curl.get(), CURLOPT_ERRORBUFFER, _error.data());
 }
 
 Client::~Client() = default;
@@ -196,10 +196,7 @@ void Client::_common(const char* url_, const duration timeout_, const duration c
     }
 
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_URL, url_));
-    if (_headers)
-    {
-        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_HTTPHEADER, _headers.get()));
-    }
+    NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_HTTPHEADER, _headers.get()));
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_SSL_VERIFYPEER, verify_ ? 1L : 0L));
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_FOLLOWLOCATION, 1L));
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_MAXREDIRS, 10L));
@@ -252,7 +249,6 @@ std::pair<std::int32_t, std::string> Client::post(const char* url_, const std::s
         NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_POSTFIELDSIZE, static_cast<long>(data_.size())));
         NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_POSTFIELDS, data_.data()));
     }
-    NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_WRITEDATA, &retval));
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_HEADERDATA, &_cbs));
 
     long http_code = 0;

@@ -127,7 +127,16 @@ void worker::_check_items()
 
 void worker::_check_ntfy_item(const std::string& name_, const notify_cfg& cfg_)
 {
-    const auto resolved = nstl::net::ips_name(name_, cfg_.ip_class, _cfg);
+    std::optional<std::vector<net::ip_addr_gen>> resolved;
+    try
+    {
+        resolved = nstl::net::ips_name(name_, cfg_.ip_class, _cfg);
+    }
+    catch (const std::exception& exc_)
+    {
+        NSTL_ERROR(name_ << " cannot be resolved: " << exc_.what());
+        return;
+    }
     std::optional<ip_addresses> items;
     if (resolved)
     {
@@ -156,7 +165,14 @@ void worker::_check_ntfy_item(const std::string& name_, const notify_cfg& cfg_)
         const auto current_str = ranges_to_string(accessor->second.value());
         const auto items_str = ranges_to_string(items.value());
         NSTL_INFO("DNS_CHECK: " << name_ << " changed from [" << current_str << "] to [" << items_str << ']');
-        cfg_.notify(name_, accessor->second.value(), items.value());
+        try
+        {
+            cfg_.notify(name_, accessor->second.value(), items.value());
+        }
+        catch (const std::exception& exc_)
+        {
+            NSTL_ERROR("Failed to notify: " << exc_.what());
+        }
         accessor->second = std::move(items);
     }
     NSTL_DEBUG("DNS_CHECK: " << name_ << ": addresses has't been changed");

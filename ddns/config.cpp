@@ -71,7 +71,8 @@ net::IpClass parse_ip_class(const nlohmann::json& val_)
     }
 }
 
-std::optional<std::uint32_t> parse_range_opt(const nlohmann::json& src_, const std::string_view key_, const net::IpClass ip_class_)
+std::optional<std::uint32_t> parse_range_opt(const nlohmann::json& src_, const std::string_view key_,
+                                             const net::IpClass ip_class_)
 {
     if (const auto ritr = src_.find(key_); ritr != src_.end())
     {
@@ -94,7 +95,7 @@ std::optional<std::uint32_t> parse_range_opt(const nlohmann::json& src_, const s
     }
     return std::nullopt;
 }
-}
+} // namespace
 
 config::config() = default;
 
@@ -318,13 +319,13 @@ struct range_visitor
 
     net::ip_range_gen operator()(const net::ipv6_addr& ip_) const
     {
-        return net::ipv6_range{ ip_, cfg->range4.value_or(net::ipv6_range::maximum_mask_size) };
+        return net::ipv6_range{ ip_, cfg->range6.value_or(net::ipv6_range::maximum_mask_size) };
     }
 };
-}
+} // namespace
 
 void notify_cfg::apply(const std::vector<net::ip_addr_gen>& values_,
-    const std::function<void(const net::ip_range_gen& range_)>& func_) const
+                       const std::function<void(const net::ip_range_gen& range_)>& func_) const
 {
     NSTL2_THROW_EXCEPTION_IF(!func_, "function must be set");
     for (const auto& item : values_)
@@ -334,7 +335,7 @@ void notify_cfg::apply(const std::vector<net::ip_addr_gen>& values_,
     }
 }
 
-void notify_cfg::notify(const std::string& name_,const std::span<const net::ip_range_gen> from_,
+void notify_cfg::notify(const std::string& name_, const std::span<const net::ip_range_gen> from_,
                         const std::span<const net::ip_range_gen> to_) const
 {
     const auto from_str = ranges_to_string(from_);
@@ -345,7 +346,7 @@ void notify_cfg::notify(const std::string& name_,const std::span<const net::ip_r
     boost::replace_all(message, "{to}", to_str);
 
     ntfy::ntfy target{ token };
-    target.message(topic, message, topic);
+    target.message(topic, title, message);
 }
 
 } // namespace nstl::ddns

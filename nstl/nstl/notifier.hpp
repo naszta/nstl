@@ -35,7 +35,7 @@ class one_thread_notifier : public notifier
     store_type _queue;
     std::thread _runner;
 
-    virtual void safe_event(log::level::values level, std::string_view line) = 0;
+    virtual void safe_event(log::level::values level, std::string_view line) noexcept = 0;
 
     void worker();
 
@@ -52,6 +52,6 @@ public:
     bool is_up() const;
 };
 
-}
+} // namespace nstl
 
 #endif

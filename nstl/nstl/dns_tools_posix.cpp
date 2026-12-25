@@ -434,8 +434,7 @@ public:
                            }
 
                            mx_srv item{ .address = std::string{ item_name.data(),
-                                                                strnlen(item_name.data(),
-                                                                        static_cast<size_t>(expanded_length)) },
+                                                                strnlen(item_name.data(), item_name.size()) },
                                         .priority = priority };
                            if (!retval.has_value())
                            {
@@ -533,7 +532,7 @@ public:
                                                continue;
                                            }
                                            std::string cname{ item_name.data(),
-                                                              strnlen(item_name.data(), static_cast<size_t>(len)) };
+                                                              strnlen(item_name.data(), item_name.size()) };
                                            if (!retval.has_value())
                                            {
                                                retval.emplace();
@@ -584,7 +583,7 @@ public:
                                                continue;
                                            }
                                            record.address.assign(item_name.data(),
-                                                                 strnlen(item_name.data(), static_cast<size_t>(len)));
+                                                                 strnlen(item_name.data(), item_name.size()));
 
                                            if (!retval.has_value())
                                            {

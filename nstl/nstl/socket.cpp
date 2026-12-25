@@ -76,9 +76,9 @@ socket::socket(const IpClass family_, const protocol prot_)
     {
         std::int32_t ipv6_only = _dual_stack ? 0 : 1;
         if (::setsockopt(_fd, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&ipv6_only), sizeof(ipv6_only)) <
-            0)
+            0) [[likely]]
         {
-            NSTL_WARNING("IPV6_V6ONLY is not enabled for socket " << _fd);
+            NSTL2_THROW_EXCEPTION("IPV6_V6ONLY option cannot be set for socket " << _fd);
         }
     }
 

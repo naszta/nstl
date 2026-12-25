@@ -54,11 +54,16 @@ socket::socket(const IpClass family_, const protocol prot_)
     {
     case IpClass::Ipv4:
         _family = AF_INET;
+        _dual_stack = false;
         break;
     case IpClass::Ipv6:
         _family = AF_INET6;
+        _dual_stack = false;
         break;
     case IpClass::IpvAll:
+        _family = AF_INET6;
+        _dual_stack = true;
+        break;
     default:
         NSTL2_THROW_EXCEPTION("Unknown IP class");
     }
@@ -67,10 +72,10 @@ socket::socket(const IpClass family_, const protocol prot_)
     _fd = ::socket(_family, sock_type, proto_type);
     NSTL2_THROW_EXCEPTION_IF(_fd == invalid_socket, "socket is not valid");
 
-    if (family_ == IpClass::Ipv6)
+    if (family_ != IpClass::Ipv4)
     {
-        std::int32_t ivp6_only = 1;
-        if (::setsockopt(_fd, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&ivp6_only), sizeof(ivp6_only)) <
+        std::int32_t ipv6_only = _dual_stack ? 0 : 1;
+        if (::setsockopt(_fd, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&ipv6_only), sizeof(ipv6_only)) <
             0)
         {
             NSTL_WARNING("IPV6_V6ONLY is not enabled for socket " << _fd);
@@ -87,7 +92,8 @@ socket::socket(const IpClass family_, const protocol prot_)
 socket::~socket() { this->reset(); }
 
 socket::socket(socket&& other_) noexcept
-    : _fd{ std::exchange(other_._fd, invalid_socket) }, _family{ std::exchange(other_._family, 0) }
+    : _fd{ std::exchange(other_._fd, invalid_socket) }, _family{ std::exchange(other_._family, 0) },
+      _dual_stack{ std::exchange(other_._dual_stack, false) }
 {
 }
 
@@ -98,6 +104,7 @@ socket& socket::operator=(socket&& other_) noexcept
         this->reset();
         _fd = std::exchange(other_._fd, invalid_socket);
         _family = std::exchange(other_._family, 0);
+        _dual_stack = std::exchange(other_._dual_stack, false);
     }
     return *this;
 }
@@ -212,16 +219,27 @@ void socket::recv_timeout(std::chrono::milliseconds to_)
 bool socket::sendto(const ipv4_addr& ip_, const std::uint16_t port_, const std::span<const char> data_)
 {
     NSTL2_THROW_EXCEPTION_IF(!this->valid(), "Invalid socket cannot bound");
-    NSTL2_THROW_EXCEPTION_IF(_family != AF_INET, "socket is IPv6, target addres is IPv4");
+    NSTL2_THROW_EXCEPTION_IF(_family != AF_INET && !_dual_stack, "socket is IPv6 only, target addres is IPv4");
     if (data_.empty())
     {
         return false;
     }
-    sockaddr_in destination;
-    std::memset(&destination, 0, sizeof(sockaddr_in));
-    ip_.dump(&destination, port_);
-    return 0 <= ::sendto(_fd, data_.data(), static_cast<addr_len_t>(data_.size()), 0,
-                         reinterpret_cast<sockaddr*>(&destination), static_cast<addr_len_t>(sizeof(sockaddr_in)));
+    if (_dual_stack)
+    {
+        sockaddr_in6 destination;
+        std::memset(&destination, 0, sizeof(sockaddr_in6));
+        ip_.dump(&destination, port_);
+        return 0 <= ::sendto(_fd, data_.data(), static_cast<addr_len_t>(data_.size()), 0,
+                             reinterpret_cast<sockaddr*>(&destination), static_cast<addr_len_t>(sizeof(sockaddr_in6)));
+    }
+    else
+    {
+        sockaddr_in destination;
+        std::memset(&destination, 0, sizeof(sockaddr_in));
+        ip_.dump(&destination, port_);
+        return 0 <= ::sendto(_fd, data_.data(), static_cast<addr_len_t>(data_.size()), 0,
+                             reinterpret_cast<sockaddr*>(&destination), static_cast<addr_len_t>(sizeof(sockaddr_in)));
+    }
 }
 
 bool socket::sendto(const ipv6_addr& ip_, const std::uint16_t port_, const std::span<const char> data_)
@@ -284,7 +302,7 @@ bool is_socket_broken(const int code_)
 
 std::uint32_t socket::receive(std::span<char> data_, ip_addr_gen& sip_, std::uint16_t& sport_)
 {
-    constexpr std::chrono::milliseconds no_full_cpu{2};
+    constexpr std::chrono::milliseconds no_full_cpu{ 2 };
     NSTL2_THROW_EXCEPTION_IF(!this->valid(), "Invalid socket cannot bound");
 
     sockaddr_storage src_addr;
@@ -336,7 +354,7 @@ std::optional<IpClass> socket::family() const
     case AF_INET:
         return IpClass::Ipv4;
     case AF_INET6:
-        return IpClass::Ipv6;
+        return _dual_stack ? IpClass::IpvAll : IpClass::Ipv6;
     default:
         return std::nullopt;
     }

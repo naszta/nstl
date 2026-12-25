@@ -30,6 +30,7 @@ class socket
 {
     SOCKET _fd{ invalid_socket };
     int _family{ 0 };
+    bool _dual_stack{ false };
 
 public:
     static constexpr std::uint32_t invalid = std::numeric_limits<std::uint32_t>::max();

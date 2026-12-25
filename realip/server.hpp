@@ -16,7 +16,7 @@ class saver;
 class stats;
 struct config;
 
-class server_group
+class server
 {
     const std::uint16_t _dport{ 0 };
     const std::shared_ptr<stats> _stats;
@@ -27,24 +27,13 @@ class server_group
     std::atomic_bool _running{ false };
 
 public:
-    server_group(nstl::net::IpClass family_, std::uint16_t port_, std::shared_ptr<stats> stats_,
-                 std::shared_ptr<saver> saver_, std::shared_ptr<const config> config_);
-    ~server_group();
-    server_group(const server_group&) = delete;
-    server_group& operator=(const server_group&) = delete;
+    server(nstl::net::IpClass family_, std::uint16_t port_, std::shared_ptr<saver> saver_ = nullptr,
+           std::shared_ptr<const config> config_ = nullptr);
+    ~server();
+    server(const server&) = delete;
+    server& operator=(const server&) = delete;
 
     void recv();
-};
-
-class server
-{
-    std::shared_ptr<stats> _stats;
-    std::optional<server_group> _ip4;
-    std::optional<server_group> _ip6;
-
-public:
-    explicit server(std::uint16_t port_, net::IpClass family_ = net::IpClass::IpvAll,
-                    std::shared_ptr<saver> saver_ = nullptr, std::shared_ptr<const config> config_ = nullptr);
     std::shared_ptr<const stats> get_stats() const { return _stats; }
 };
 

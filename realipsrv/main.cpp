@@ -28,12 +28,12 @@ int main(int argc_, char** argv_)
     std::string log_file;
 
     po::options_description desc("Allowed options");
-    desc.add_options()("config,c", po::value(&config_file)->required(), "config file path")
-        ("logfile,l", po::value(&log_file), "log file (if not set: stdout)")
-        ("verbose,v", po::bool_switch(&verbose)->implicit_value(true), "Verbose logs")
-        ("help,h", po::bool_switch(&show_help)->implicit_value(true), "Show help")
-        ("version", po::bool_switch(&show_version)->implicit_value(true), "Show version")
-        ("json,j", po::bool_switch(&json_log)->implicit_value(true), "json logging");
+    desc.add_options()("config,c", po::value(&config_file)->required(),
+                       "config file path")("logfile,l", po::value(&log_file), "log file (if not set: stdout)")(
+        "verbose,v", po::bool_switch(&verbose)->implicit_value(true),
+        "Verbose logs")("help,h", po::bool_switch(&show_help)->implicit_value(true),
+                        "Show help")("version", po::bool_switch(&show_version)->implicit_value(true), "Show version")(
+        "json,j", po::bool_switch(&json_log)->implicit_value(true), "json logging");
     po::variables_map vm;
     try
     {
@@ -67,7 +67,7 @@ int main(int argc_, char** argv_)
 
     NSTL_INFO("Binary version: " << nstl::version());
 
-    nstl::realip::server srv{ config->port, config->listen, std::move(saver), config };
+    nstl::realip::server srv{ config->listen, config->port, std::move(saver), config };
     const auto stats = srv.get_stats();
     nstl::SignalBarrier barrier;
     for (auto value = barrier.wait_for(config->log_period); !value; value = barrier.wait_for(config->log_period))

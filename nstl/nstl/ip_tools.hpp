@@ -54,6 +54,7 @@ public:
 
     size_t hash() const;
     bool dump(sockaddr_in* tgt_, std::uint16_t port_ = 0) const;
+    bool dump(sockaddr_in6* tgt_, std::uint16_t port_ = 0) const;
 
     bool is_full() const;
 

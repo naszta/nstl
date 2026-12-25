@@ -251,6 +251,26 @@ bool ipv4_addr::dump(sockaddr_in* tgt_, const std::uint16_t port_) const
     return false;
 }
 
+namespace
+{
+constexpr std::array<std::uint8_t, 12> ipv4_prefix{ 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                                    0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF };
+}
+
+bool ipv4_addr::dump(sockaddr_in6* tgt_, std::uint16_t port_) const
+{
+    if (tgt_)
+    {
+        std::uint8_t* target = reinterpret_cast<std::uint8_t*>(&tgt_->sin6_addr);
+        tgt_->sin6_family = AF_INET6;
+        std::memcpy(target, ipv4_prefix.data(), ipv4_prefix.size());
+        std::memcpy(target + ipv4_prefix.size(), _addr, ipv4_size);
+        tgt_->sin6_port = htons(port_);
+        return true;
+    }
+    return false;
+}
+
 bool ipv4_addr::is_full() const
 {
     constexpr std::array<std::uint8_t, ipv4_size> full_val{ 0xFF, 0xFF, 0xFF, 0xFF };
@@ -369,12 +389,6 @@ ipv6_addr::ipv6_addr(const sockaddr_in6* src_)
 }
 
 ipv6_addr::ipv6_addr(std::span<const std::uint8_t, ipv6_size> addr_) { std::memcpy(_addr, addr_.data(), addr_.size()); }
-
-namespace
-{
-constexpr std::array<std::uint8_t, 12> ipv4_prefix{ 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                                                    0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF };
-}
 
 ipv6_addr::ipv6_addr(const ipv4_addr& addr_)
 {
@@ -704,7 +718,14 @@ std::variant<std::monostate, ipv4_addr, ipv6_addr> copy_address(const sockaddr_s
         return ipv4_addr{ reinterpret_cast<const sockaddr_in*>(&source_) };
 
     case AF_INET6:
-        return ipv6_addr{ reinterpret_cast<const sockaddr_in6*>(&source_) };
+    {
+        ipv6_addr ip6{ reinterpret_cast<const sockaddr_in6*>(&source_) };
+        if (auto ip4 = ip6.is_ipv4())
+        {
+            return ip4.value();
+        }
+        return ip6;
+    }
 
     default:
         return std::monostate{};
@@ -725,7 +746,15 @@ bool copy_address(const sockaddr_storage& source_, ip_addr_gen& sip_, std::uint1
     case AF_INET6:
     {
         const auto ptr = reinterpret_cast<const sockaddr_in6*>(&source_);
-        sip_.emplace<ipv6_addr>(ptr);
+        const ipv6_addr ip6{ ptr };
+        if (auto ip4 = ip6.is_ipv4())
+        {
+            sip_ = *ip4;
+        }
+        else
+        {
+            sip_ = ip6;
+        }
         sport_ = ntohs(ptr->sin6_port);
         return true;
     }

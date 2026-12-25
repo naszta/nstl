@@ -22,21 +22,20 @@
 namespace nstl::realip
 {
 
-server_group::server_group(nstl::net::IpClass family_, std::uint16_t dport_, std::shared_ptr<stats> stats_,
-                           std::shared_ptr<saver> saver_, std::shared_ptr<const config> config_)
-    : _dport{ dport_ }, _stats{ std::move(stats_) }, _saver{ std::move(saver_) }, _config{ std::move(config_) },
+server::server(nstl::net::IpClass family_, std::uint16_t dport_, std::shared_ptr<saver> saver_,
+               std::shared_ptr<const config> config_)
+    : _dport{ dport_ }, _stats{ std::make_shared<stats>() }, _saver{ std::move(saver_) }, _config{ std::move(config_) },
       _fd{ family_, net::protocol::udp }
 {
-    NSTL2_THROW_EXCEPTION_IF(!_stats, "Stats must not be nullptr");
-    NSTL2_THROW_EXCEPTION_IF(!_fd.valid(), "IPv4 socket cannot be opened");
+    NSTL2_THROW_EXCEPTION_IF(!_fd.valid(), "socket cannot be opened");
     NSTL2_THROW_EXCEPTION_IF(!_fd.bind(_dport), dport_ << " bind failed");
     _fd.disable_udp_conn_reset();
     _fd.recv_timeout(std::chrono::milliseconds{ 300 });
     _running = true;
-    _worker = std::thread{ &server_group::recv, this };
+    _worker = std::thread{ &server::recv, this };
 }
 
-server_group::~server_group()
+server::~server()
 {
     if (_running.exchange(false))
     {
@@ -73,7 +72,7 @@ size_t create_response(std::span<char> target_, const net::ip_addr_gen& address)
 }
 } // namespace
 
-void server_group::recv()
+void server::recv()
 {
     const auto expected_payload = msg_payload(false);
     auto next_clean = rate_limit::mono_clock::now();
@@ -145,27 +144,6 @@ void server_group::recv()
         {
             _saver->push(destination, success, time_part(buffer), ch_os);
         }
-    }
-}
-
-server::server(std::uint16_t port_, net::IpClass family_, std::shared_ptr<saver> saver_,
-               std::shared_ptr<const config> config_)
-    : _stats{ std::make_shared<stats>() }
-{
-    switch (family_)
-    {
-    case net::IpClass::Ipv4:
-        _ip4.emplace(net::IpClass::Ipv4, port_, _stats, std::move(saver_), std::move(config_));
-        break;
-    case net::IpClass::Ipv6:
-        _ip6.emplace(net::IpClass::Ipv6, port_, _stats, std::move(saver_), std::move(config_));
-        break;
-    case net::IpClass::IpvAll:
-        _ip4.emplace(net::IpClass::Ipv4, port_, _stats, saver_, config_);
-        _ip6.emplace(net::IpClass::Ipv6, port_, _stats, std::move(saver_), std::move(config_));
-        break;
-    default:
-        NSTL2_THROW_EXCEPTION("Unknown IP class");
     }
 }
 } // namespace nstl::realip

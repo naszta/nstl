@@ -50,8 +50,7 @@ public:
         }
     }
 
-    template <class Rep, class Period>
-    bool wait_for(std::chrono::duration<Rep, Period> to_)
+    template <class Rep, class Period> bool wait_for(std::chrono::duration<Rep, Period> to_)
     {
         std::unique_lock ul{ _lock };
         return _cond.wait_for(ul, to_, [this]() { return _received; });
@@ -64,7 +63,7 @@ constexpr std::uint16_t server_port{ 2048 };
 TEST(RealIp, ClientTest)
 {
     constexpr int num_of_retries = 3;
-    constexpr std::chrono::seconds cycle_time{3};
+    constexpr std::chrono::seconds cycle_time{ 3 };
 
     try
     {
@@ -73,12 +72,11 @@ TEST(RealIp, ClientTest)
         ASSERT_FALSE(ips_opt->empty()) << target_host << " has no IP";
         const auto res = std::make_shared<test_results>(std::move(ips_opt.value()));
 
-        nstl::realip::server basic_server{ server_port, nstl::net::IpClass::Ipv4 };
+        nstl::realip::server basic_server{ nstl::net::IpClass::Ipv4, server_port };
 
         nstl::realip::client client{ target_host, server_port,
                                      [res](const nstl::net::ip_addr_gen& ip_, std::chrono::nanoseconds /*latency_*/)
-                                     { std::visit(*res, ip_); },
-            nstl::net::IpClass::Ipv4 };
+                                     { std::visit(*res, ip_); }, nstl::net::IpClass::Ipv4 };
 
         for (int retries = 0; retries < num_of_retries; ++retries)
         {
@@ -107,20 +105,19 @@ class result_collector
 public:
     void result_arrived()
     {
-        std::unique_lock ul{_lock};
+        std::unique_lock ul{ _lock };
         _received = true;
         ul.unlock();
         _cond.notify_all();
     }
 
-    template <class Rep, class Period>
-    bool wait_for(std::chrono::duration<Rep, Period> to_)
+    template <class Rep, class Period> bool wait_for(std::chrono::duration<Rep, Period> to_)
     {
         std::unique_lock ul{ _lock };
         return _cond.wait_for(ul, to_, [this]() { return _received; });
     }
 };
-}
+} // namespace
 
 TEST(RealIp, RealClientTest)
 {
@@ -135,13 +132,13 @@ TEST(RealIp, RealClientTest)
     const auto collector = std::make_shared<result_collector>();
 
     nstl::realip::client client{ udp_server, server_port,
-        [collector](const nstl::net::ip_addr_gen& ip_, std::chrono::nanoseconds /* latency_ */)
-        {
-            const auto ipstr = nstl::net::gen_to_string(ip_);
-            collector->result_arrived();
-            NSTL_INFO("Real IP is: " << ipstr);
-        },
-        nstl::net::IpClass::Ipv4 };
+                                 [collector](const nstl::net::ip_addr_gen& ip_, std::chrono::nanoseconds /* latency_ */)
+                                 {
+                                     const auto ipstr = nstl::net::gen_to_string(ip_);
+                                     collector->result_arrived();
+                                     NSTL_INFO("Real IP is: " << ipstr);
+                                 },
+                                 nstl::net::IpClass::Ipv4 };
 
     for (int retries = 0; retries < num_of_retries; ++retries)
     {

@@ -19,14 +19,15 @@ class ntfy_log : public one_thread_notifier
     std::string _topic;
     std::string _title;
 
-    void safe_event(log::level::values level, std::string_view line) override;
+    void safe_event(log::level::values level, std::string_view line) noexcept override;
 
 public:
     ntfy_log(std::string topic_, std::string title_, log::level::values level_ = log::level::values::Warning);
-    ntfy_log(std::string topic_, std::string title_, std::string token_, log::level::values level_ = log::level::values::Warning);
+    ntfy_log(std::string topic_, std::string title_, std::string token_,
+             log::level::values level_ = log::level::values::Warning);
     explicit ntfy_log(const nlohmann::json& config_);
     ~ntfy_log() override;
 };
-}
+} // namespace nstl::ntfy
 
 #endif

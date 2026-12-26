@@ -7,6 +7,7 @@
 
 #include <netinet/in.h>
 #include <arpa/nameser.h>
+#include <netdb.h>
 #include <resolv.h>
 
 #include <ifaddrs.h>
@@ -290,6 +291,7 @@ class DnsClient
         return it->second.get();
     }
 
+    // false: authoritative "no" (NXDOMAIN, or no record of this type); throws if the resolver failed
     bool _process_item(const char* name_, const int ns_type_, observer_ptr<const dns_config> cfg_,
                        const std::function<void(ns_msg& message, int count)>& func_)
     {
@@ -301,6 +303,9 @@ class DnsClient
             length = res_nquery(ptr.get(), name_, ns_c_in, ns_type_, _response.data(), _response.size());
             if (length <= 0)
             {
+                const int code = ptr->res_h_errno;
+                NSTL2_THROW_EXCEPTION_IF(code != HOST_NOT_FOUND && code != NO_DATA,
+                                         "DNS query failed for " << name_ << ": " << ::hstrerror(code));
                 return false;
             }
             if (_response.size() <= static_cast<size_t>(length)) [[unlikely]]
@@ -311,10 +316,8 @@ class DnsClient
         }
 
         ns_msg message;
-        if (ns_initparse(_response.data(), length, &message) < 0) [[unlikely]]
-        {
-            return false;
-        }
+        NSTL2_THROW_EXCEPTION_IF(ns_initparse(_response.data(), length, &message) < 0,
+                                 "Malformed DNS response for " << name_);
 
         const int count = ns_msg_count(message, ns_s_an);
 

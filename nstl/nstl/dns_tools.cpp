@@ -47,11 +47,21 @@ std::string hostname()
 
 namespace
 {
+// NXDOMAIN, or the name exists without any address: an authoritative "no", not a resolver failure
+bool is_not_found(const int code_)
+{
 #ifdef _WIN32
-constexpr int host_not_found = WSAHOST_NOT_FOUND;
+    return code_ == WSAHOST_NOT_FOUND || code_ == WSANO_DATA;
 #else
-constexpr int host_not_found = EAI_NONAME;
+#ifdef EAI_NODATA // glibc and macOS extension
+    if (code_ == EAI_NODATA)
+    {
+        return true;
+    }
 #endif
+    return code_ == EAI_NONAME;
+#endif
+}
 
 struct AddrinfoDeleter
 {
@@ -71,7 +81,7 @@ std::optional<std::string> canonical_name(const std::string_view name_)
     std::unique_ptr<addrinfo, AddrinfoDeleter> result{ std::exchange(result_raw, nullptr) };
     if (success != 0)
     {
-        NSTL2_THROW_EXCEPTION_IF(success != host_not_found, "Issues on resolving " << name_);
+        NSTL2_THROW_EXCEPTION_IF(!is_not_found(success), "Issues on resolving " << name_);
         return std::nullopt;
     }
 
@@ -149,7 +159,7 @@ std::optional<std::vector<ip_addr_gen>> ips_name_libc(const std::string_view nam
     std::unique_ptr<addrinfo, AddrinfoDeleter> result{ std::exchange(result_raw, nullptr) };
     if (success != 0)
     {
-        NSTL2_THROW_EXCEPTION_IF(success != host_not_found, "Issues on resolving " << name_);
+        NSTL2_THROW_EXCEPTION_IF(!is_not_found(success), "Issues on resolving " << name_);
         return std::nullopt;
     }
 

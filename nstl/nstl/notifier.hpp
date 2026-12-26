@@ -46,6 +46,7 @@ protected:
 
 public:
     explicit one_thread_notifier(log::level::values level_ = log::level::values::Warning);
+    // derived classes must call stop() in destructor
     ~one_thread_notifier() override;
 
     bool event(log::level::values level, std::string_view line) override;

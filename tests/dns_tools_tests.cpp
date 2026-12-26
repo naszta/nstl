@@ -39,6 +39,11 @@ TEST(DnsTools, NonResolvingNameReturnsNullopt)
     EXPECT_FALSE(nstl::net::c_name(unresolvable).has_value());
     EXPECT_FALSE(nstl::net::srv_name(unresolvable).has_value());
     EXPECT_FALSE(nstl::net::canonical_name(unresolvable).has_value());
+    for (const auto ip_class : { nstl::net::IpClass::Ipv4, nstl::net::IpClass::Ipv6, nstl::net::IpClass::IpvAll })
+    {
+        EXPECT_FALSE(nstl::net::ips_name(unresolvable, ip_class).has_value());
+        EXPECT_FALSE(nstl::net::ips_name_libc(unresolvable, ip_class).has_value());
+    }
 }
 
 TEST(DnsTools, StringOverloads)

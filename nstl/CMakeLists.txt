@@ -2,6 +2,10 @@ PROJECT(nstllib LANGUAGES CXX)
 
 find_package(CURL COMPONENTS HTTPS SSL)
 
+if (NOT WIN32)
+  find_package(Iconv REQUIRED)
+endif()
+
 if (NSTL_USING_OPENSSL)
   include_directories(${OPENSSL_INCLUDE_DIR})
 endif()
@@ -49,6 +53,7 @@ SET(nstllibHdrs
   nstl/string.hpp
   nstl/temp_dir.hpp
   nstl/unlock_guard.hpp
+  nstl/utf8.hpp
   nstl/vector.hpp
   nstl/version.hpp
 )
@@ -76,6 +81,7 @@ SET(nstllibSrcs
   nstl/signal_barrier_common.cpp
   nstl/socket.cpp
   nstl/temp_dir.cpp
+  nstl/utf8.cpp
 )
 
 if (NSTL_USE_TELEMETRY)
@@ -156,7 +162,7 @@ endif()
 if (WIN32)
   list(APPEND nstllib_private_dependencies Ws2_32.lib Dnsapi.lib Iphlpapi.lib dbghelp.lib)
 else()
-  list(APPEND nstllib_private_dependencies resolv)
+  list(APPEND nstllib_private_dependencies resolv Iconv::Iconv)
 endif()
 
 target_link_libraries(nstllib PRIVATE ${nstllib_private_dependencies} PUBLIC ${nstllib_public_dependencies})

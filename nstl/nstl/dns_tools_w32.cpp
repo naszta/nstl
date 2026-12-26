@@ -1,6 +1,7 @@
 #include "dns_tools.hpp"
 #include "exception.hpp"
 #include "string.hpp"
+#include "utf8.hpp"
 
 #include <Windows.h>
 #include <winsock2.h>
@@ -21,60 +22,6 @@ struct DnsRecordDeleter
     void operator()(DNS_RECORDW* ptr) const { ::DnsFree(ptr, DnsFreeRecordList); }
 };
 using DnsRecordPtr = std::unique_ptr<DNS_RECORDW, DnsRecordDeleter>;
-
-size_t append_wstring_view(const std::wstring_view view_, std::string& tgt_)
-{
-    if (view_.empty())
-    {
-        return 0;
-    }
-    const auto size =
-        ::WideCharToMultiByte(CP_UTF8, 0, view_.data(), static_cast<int>(view_.size()), nullptr, 0, nullptr, nullptr);
-    NSTL2_THROW_EXCEPTION_IF(size < 0, "Failed to convert wide to UTF8");
-    const auto pos = tgt_.size();
-    tgt_.resize(pos + size, '\0');
-    NSTL2_THROW_EXCEPTION_IF(::WideCharToMultiByte(CP_UTF8, 0, view_.data(), static_cast<int>(view_.size()),
-                                                   tgt_.data() + pos, size, nullptr, nullptr) <= 0,
-                             "wstring_view failed to convert to string");
-    return size;
-}
-
-size_t append_wstring(const wchar_t* txt_, std::string& tgt_)
-{
-    return txt_ && txt_[0] != L'\0' ? append_wstring_view(txt_, tgt_) : 0;
-}
-
-std::string to_utf8_view(const std::wstring_view view_)
-{
-    std::string retval;
-    append_wstring_view(view_, retval);
-    return retval;
-}
-
-std::string to_utf8(const wchar_t* text_)
-{
-    std::string retval;
-    append_wstring(text_, retval);
-    return retval;
-}
-
-std::wstring to_wide_view(const std::string_view view_)
-{
-    if (view_.empty())
-    {
-        return std::wstring{};
-    }
-    const auto size = ::MultiByteToWideChar(CP_UTF8, 0, view_.data(), static_cast<int>(view_.size()), nullptr, 0);
-    NSTL2_THROW_EXCEPTION_IF(size < 0, "Failed to convert UTF8 to wide (val: " << view_ << '\"');
-    std::wstring retval(static_cast<size_t>(size), L'\0');
-    NSTL2_THROW_EXCEPTION_IF(
-        ::MultiByteToWideChar(CP_UTF8, 0, view_.data(), static_cast<int>(view_.size()), retval.data(), size) <= 0,
-        "string_view failed to convert to wstring");
-    return retval;
-}
-
-std::wstring to_wide(const char* text_) { return text_ && text_[0] != '\0' ? to_wide_view(text_) : std::wstring{}; }
-
 using DnsAddrArrayPtr = std::unique_ptr<DNS_ADDR_ARRAY, nstl::free_deleter>;
 
 class sockaddr_writer
@@ -153,7 +100,7 @@ inline std::ostream& operator<<(std::ostream& os, const DnsStatusText& s)
 
     if (!error_text.empty())
     {
-        const auto utf_error = to_utf8_view(error_text);
+        const auto utf_error = wide_to_utf8(error_text);
         os << " (" << utf_error << ')';
     }
     return os;
@@ -190,14 +137,14 @@ DnsRecordPtr get_results_ex(const wchar_t* name_, WORD type_, observer_ptr<const
         return nullptr;
     }
     NSTL2_THROW_EXCEPTION_IF(status,
-                             "Failed to resolve " << to_utf8(name_) << ": " << DnsStatusText{ .value = status });
+                             "Failed to resolve " << wide_to_utf8(name_) << ": " << DnsStatusText{ .value = status });
     return retval;
 }
 
 DnsRecordPtr get_results_ex(const std::string_view name_, WORD type_, observer_ptr<const dns_config> cfg_)
 {
     NSTL2_THROW_EXCEPTION_IF(name_.empty(), "empty / nullptr cannot be resolved");
-    const auto wide_name = to_wide_view(name_);
+    const auto wide_name = utf8_to_wide(name_);
     return get_results_ex(wide_name.c_str(), type_, cfg_);
 }
 } // namespace
@@ -263,7 +210,7 @@ std::optional<std::vector<mx_srv>> mx_name(const std::string_view name_, observe
             continue;
         }
         const auto& item = ptr->Data.MX;
-        mx_srv value{ .address = to_utf8(item.pNameExchange), .priority = item.wPreference };
+        mx_srv value{ .address = wide_to_utf8(item.pNameExchange), .priority = item.wPreference };
 
         if (!retval.has_value())
         {
@@ -292,7 +239,7 @@ std::optional<std::vector<std::string>> txt_name(const std::string_view name_, o
 
         for (DWORD idx = 0; idx < item.dwStringCount; ++idx)
         {
-            append_wstring(item.pStringArray[idx], target);
+            wide_to_utf8(item.pStringArray[idx], target);
         }
 
         if (!retval.has_value())
@@ -323,7 +270,7 @@ std::optional<std::vector<std::string>> c_name(const std::string_view name_, obs
         {
             retval.emplace();
         }
-        retval->emplace_back(to_utf8(item.pNameHost));
+        retval->emplace_back(wide_to_utf8(item.pNameHost));
     }
 
     return retval;
@@ -342,9 +289,10 @@ std::optional<std::vector<gen_srv>> srv_name(const std::string_view name_, obser
             continue;
         }
         const auto& item = ptr->Data.SRV;
-        gen_srv value{
-            .address = to_utf8(item.pNameTarget), .port = item.wPort, .priority = item.wPriority, .weight = item.wWeight
-        };
+        gen_srv value{ .address = wide_to_utf8(item.pNameTarget),
+                       .port = item.wPort,
+                       .priority = item.wPriority,
+                       .weight = item.wWeight };
 
         if (!retval.has_value())
         {

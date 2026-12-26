@@ -1,5 +1,6 @@
 #include "dns_tools.hpp"
 #include "exception.hpp"
+#include "string.hpp"
 
 #include <Windows.h>
 #include <winsock2.h>
@@ -135,6 +136,29 @@ DnsAddrArrayPtr make_addr_array(const std::vector<ip_addr_gen>& servers_)
     return arr;
 }
 
+struct DnsStatusText
+{
+    DNS_STATUS value;
+};
+
+inline std::ostream& operator<<(std::ostream& os, const DnsStatusText& s)
+{
+    std::array<wchar_t, 512> text;
+    DWORD len = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr,
+                               static_cast<DWORD>(s.value), 0, text.data(), static_cast<DWORD>(text.size()), nullptr);
+
+    const auto error_text = right_trim_view(std::wstring_view{ text.data(), len });
+
+    os << s.value;
+
+    if (!error_text.empty())
+    {
+        const auto utf_error = to_utf8_view(error_text);
+        os << " (" << utf_error << ')';
+    }
+    return os;
+}
+
 DnsRecordPtr get_results_ex(const wchar_t* name_, WORD type_, observer_ptr<const dns_config> config_)
 {
     NSTL2_THROW_EXCEPTION_IF(!name_, "name_ cannot be nullptr");
@@ -161,10 +185,12 @@ DnsRecordPtr get_results_ex(const wchar_t* name_, WORD type_, observer_ptr<const
     result.Version = DNS_QUERY_RESULTS_VERSION1;
     const DNS_STATUS status = ::DnsQueryEx(&request, &result, nullptr);
     DnsRecordPtr retval{ reinterpret_cast<DNS_RECORDW*>(std::exchange(result.pQueryRecords, nullptr)) };
-    if (status)
+    if (status == DNS_ERROR_RCODE_NAME_ERROR || status == DNS_INFO_NO_RECORDS || status == ERROR_TIMEOUT)
     {
         return nullptr;
     }
+    NSTL2_THROW_EXCEPTION_IF(status,
+                             "Failed to resolve " << to_utf8(name_) << ": " << DnsStatusText{ .value = status });
     return retval;
 }
 

@@ -25,6 +25,13 @@ constexpr size_t special_chars_size = 5;
 static constexpr std::array<char, special_chars_size> special_chars{ '\0', default_escape, default_coma, default_quote,
                                                                      '\n' };
 
+enum class field_result
+{
+    raw,
+    encode,
+    invalid
+};
+
 /*
  * special_chars indexes:
  * - 0: \0 - invalid csv
@@ -32,7 +39,26 @@ static constexpr std::array<char, special_chars_size> special_chars{ '\0', defau
  * - 2: coma character; , by default
  * - 3: quote character; \" by default
  * - 4: new line character: \n by default
-*/
+ */
+
+template <class IterT>
+    requires(char_bidir_iterator<IterT>)
+field_result csv_check_field(IterT beg_, IterT end_,
+                             const std::span<const char, special_chars_size> special_chars_ = special_chars)
+{
+    const auto spec_itr = std::find_first_of(beg_, end_, special_chars_.begin(), special_chars_.end());
+    if (spec_itr == end_)
+    {
+        return field_result::raw;
+    }
+    const auto inv_itr = std::find(spec_itr, end_, special_chars_.front());
+    if (inv_itr == end_)
+    {
+        return field_result::encode;
+    }
+    return field_result::invalid;
+}
+
 template <class IterT, class OutT>
     requires(char_bidir_iterator<IterT> && char_output_iterator<OutT>)
 OutT csv_escape_field(IterT beg_, IterT end_, OutT out_,
@@ -43,9 +69,9 @@ OutT csv_escape_field(IterT beg_, IterT end_, OutT out_,
         return out_;
     }
 
-    const auto spitr = std::find_first_of(beg_, end_, special_chars_.begin(), special_chars_.end());
-    NSTL2_THROW_EXCEPTION_IF(beg_ == spitr, "\\0 character cannot be written to csv");
-    if (spitr == end_)
+    const auto result = csv_check_field(beg_, end_, special_chars_);
+    NSTL2_THROW_EXCEPTION_IF(result == field_result::invalid, "\\0 cannot be escaped");
+    if (result == field_result::raw)
     {
         return std::copy(beg_, end_, out_);
     }
@@ -84,9 +110,8 @@ OutT csv_escape_field(IterT beg_, IterT end_, OutT out_,
     *out_ = quote;
     ++out_;
 
-	return out_;
+    return out_;
 }
-
 
 namespace ranges
 {
@@ -97,8 +122,7 @@ concept char_bidir_range =
 template <class RangeType, class OutIter>
     requires(char_bidir_range<RangeType> && char_output_iterator<OutIter>)
 auto csv_escape_field(RangeType&& range_, OutIter out_,
-                      const std::span<const char, special_chars_size> special_chars_ = special_chars)
-    -> OutIter
+                      const std::span<const char, special_chars_size> special_chars_ = special_chars) -> OutIter
 {
     static_assert(std::is_lvalue_reference_v<RangeType>, "csv_escape_field needs lvalue reference range");
     return ::nstl::csv::csv_escape_field(range_.begin(), range_.end(), std::forward<OutIter>(out_), special_chars_);

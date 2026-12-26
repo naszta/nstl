@@ -11,6 +11,30 @@
 
 namespace nstl::log
 {
+namespace
+{
+std::ostream& log_writer(std::ostream& os_, const std::string_view data_)
+{
+    for (const char ch : data_)
+    {
+        switch (ch)
+        {
+        case '\n':
+            os_.put('\\');
+            os_.put('n');
+            break;
+        case '\r':
+            os_.put('\\');
+            os_.put('r');
+            break;
+        default:
+            os_.put(ch);
+        }
+    }
+    return os_;
+}
+} // namespace
+
 LoggerAPI::LoggerAPI(const level::values level_) : _level{ level_ } {}
 LoggerAPI::~LoggerAPI() = default;
 
@@ -38,7 +62,7 @@ class OstreamLog : public LoggerAPI
                 {
                     return;
                 }
-                oss << line.value() << '\n';
+                log_writer(oss, line.value()) << '\n';
             } while (_queue.try_pop(line));
             oss.flush();
         }
@@ -109,7 +133,8 @@ class CoutLog final : public OstreamLog
 public:
     CoutLog(const level::values level_, std::shared_ptr<notifier> notifier_)
         : OstreamLog{ std::cout, level_, std::move(notifier_) }
-    {}
+    {
+    }
     bool is_cout_logger() const final { return true; }
 };
 

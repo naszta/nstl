@@ -33,7 +33,7 @@ one_thread_notifier::one_thread_notifier(const log::level::values level_) : noti
 
 one_thread_notifier::one_thread_notifier(log::level::values level_, std::defer_lock_t) : notifier{ level_ } {}
 
-one_thread_notifier::~one_thread_notifier() { this->stop(); }
+one_thread_notifier::~one_thread_notifier() = default;
 
 void one_thread_notifier::worker()
 {

@@ -19,7 +19,7 @@ std::string create_flush(const std::string& name_, const std::string& table_)
 }
 
 std::ostream& create_element(std::ostream& os_, const std::string& name_, const std::string& table_,
-                           const std::span<const net::ip_range_gen> ip_ranges_)
+                             const std::span<const net::ip_range_gen> ip_ranges_)
 {
     if (ip_ranges_.empty()) [[unlikely]]
     {
@@ -33,15 +33,19 @@ std::ostream& create_element(std::ostream& os_, const std::string& name_, const 
     return os_;
 }
 
-std::string create_element(const std::string& name_, const std::string& table_,
+std::string create_replace(const std::string& name_, const std::string& table_,
                            std::span<const net::ip_range_gen> ip_ranges_)
 {
-    std::ostringstream ip_command;
-    create_element(ip_command, name_, table_, ip_ranges_);
-    return ip_command.str();
+    std::ostringstream cmd;
+    cmd << create_flush(name_, table_);
+    if (!ip_ranges_.empty())
+    {
+        cmd << '\n';
+        create_element(cmd, name_, table_, ip_ranges_);
+    }
+    return cmd.str();
 }
 } // namespace
-
 
 std::ostream& ranges_to_stream(std::ostream& os_, const std::span<const net::ip_range_gen> ip_ranges_)
 {
@@ -103,17 +107,8 @@ bool firewall::nft_execute(const char* command_)
 bool firewall::execute(const std::string& name_, const std::string& table_,
                        std::span<const net::ip_range_gen> ip_ranges_)
 {
-    const auto flush = create_flush(name_, table_);
-    if (!this->nft_execute(flush.c_str()))
-    {
-        return false;
-    }
-    if (ip_ranges_.empty())
-    {
-        return true;
-    }
-    const auto element = create_element(name_, table_, ip_ranges_);
-    return this->nft_execute(element.c_str());
+    const auto command = create_replace(name_, table_, ip_ranges_);
+    return this->nft_execute(command.c_str());
 }
 
 bool firewall::valid() const { return !!_ptr; }
@@ -129,13 +124,7 @@ firewall_file::~firewall_file() = default;
 bool firewall_file::execute(const std::string& name_, const std::string& table_,
                             const std::span<const net::ip_range_gen> ip_ranges_)
 {
-    const auto flush = create_flush(name_, table_);
-    _file << flush << '\n';
-    if (ip_ranges_.empty()) [[unlikely]]
-    {
-        return false;
-    }
-    create_element(_file, name_, table_, ip_ranges_) << '\n';
+    _file << create_replace(name_, table_, ip_ranges_) << '\n';
     return _file.good();
 }
 
@@ -148,13 +137,8 @@ bool firewall_logonly::execute(const std::string& name_, const std::string& tabl
                                const std::span<const net::ip_range_gen> ip_ranges_)
 {
     const auto log_idx = ++_idx;
-    const auto flush = create_flush(name_, table_);
-    NSTL_INFO(log_idx << ": nft executed: " << flush);
-    if (!ip_ranges_.empty())
-    {
-        const auto element = create_element(name_, table_, ip_ranges_);
-        NSTL_INFO(log_idx << ": nft executed: " << element);
-    }
+    const auto command = create_replace(name_, table_, ip_ranges_);
+    NSTL_INFO(log_idx << ": nft executed: " << command);
     return true;
 }
 

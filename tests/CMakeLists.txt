@@ -35,6 +35,7 @@ SET(nstltestSrcs
   handle_raii_tests.cpp
   global_init_tests.cpp
   json_escape_tests.cpp
+  utf8_tests.cpp
 )
 
 ADD_EXECUTABLE(nstltest ${nstltestSrcs})

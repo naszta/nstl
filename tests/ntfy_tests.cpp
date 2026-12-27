@@ -7,12 +7,16 @@
 #include <nstl/dns_tools.hpp>
 #include <nstl/env_var_raii.hpp>
 #include <nstl/ntfy.hpp>
+#include <nstl/temp_dir.hpp>
 #include <nstl/version.hpp>
 
 #include <atomic>
+#include <filesystem>
+#include <fstream>
 #include <format>
 #include <memory>
 #include <thread>
+#include <vector>
 
 namespace
 {
@@ -96,4 +100,105 @@ TEST(Ntfy, Test)
     listener.join();
 
     EXPECT_TRUE(collector->success());
+}
+
+namespace
+{
+// serves a canned ntfy JSON stream through curl's file:// protocol: no network needed
+class stream_fixture
+{
+    nstl::temp_dir _dir;
+
+public:
+    static constexpr std::string_view topic{ "topic" };
+
+    explicit stream_fixture(const std::string_view content_)
+    {
+        std::filesystem::create_directories(_dir.path() / topic);
+        std::ofstream file{ _dir.path() / topic / "json", std::ios_base::binary };
+        file << content_;
+    }
+
+    std::string url() const
+    {
+        const auto path = _dir.path().generic_string();
+        return path.starts_with('/') ? "file://" + path : "file:///" + path;
+    }
+};
+
+std::string message_line(const std::string_view id_, const std::string_view message_)
+{
+    return std::format(R"({{"id":"{}","event":"message","topic":"topic","message":"{}"}})", id_, message_) + "\n";
+}
+
+struct received
+{
+    std::string id;
+    size_t message_size{ 0 };
+};
+} // namespace
+
+TEST(NtfyStream, BatchedAndSplitEvents)
+{
+    // several events per curl chunk, and one event (100 kB) split across many chunks
+    const std::string big(100 * 1024, 'x');
+    const auto content = std::string{ R"({"event":"open","topic":"topic"})" "\n" R"({"event":"keepalive"})" "\n" } +
+                         message_line("a", "first") + message_line("b", big) + "\n" + message_line("c", "last");
+    const stream_fixture fixture{ content };
+
+    std::vector<received> got;
+    nstl::ntfy::ntfy reader{ std::string{}, fixture.url() };
+    EXPECT_NO_THROW(reader.subscribe(
+        stream_fixture::topic,
+        [&got](const std::string_view id_, std::string_view, std::string_view, const std::string_view message_,
+               const nstl::ntfy::msg_config&)
+        {
+            got.push_back({ std::string{ id_ }, message_.size() });
+            return false;
+        },
+        std::chrono::seconds{ 5 }));
+
+    ASSERT_EQ(got.size(), 3u);
+    EXPECT_EQ(got[0].id, "a");
+    EXPECT_EQ(got[1].id, "b");
+    EXPECT_EQ(got[1].message_size, big.size());
+    EXPECT_EQ(got[2].id, "c");
+}
+
+TEST(NtfyStream, CallbackStopsTransfer)
+{
+    const stream_fixture fixture{ message_line("a", "1") + message_line("b", "2") + message_line("c", "3") };
+
+    std::vector<std::string> got;
+    nstl::ntfy::ntfy reader{ std::string{}, fixture.url() };
+    reader.subscribe(
+        stream_fixture::topic,
+        [&got](const std::string_view id_, std::string_view, std::string_view, std::string_view,
+               const nstl::ntfy::msg_config&)
+        {
+            got.emplace_back(id_);
+            return got.size() == 2;
+        },
+        std::chrono::seconds{ 5 });
+
+    EXPECT_EQ(got, (std::vector<std::string>{ "a", "b" }));
+}
+
+TEST(NtfyStream, MalformedEventThrowsInsteadOfCrashing)
+{
+    const stream_fixture fixture{ message_line("a", "1") + "{not json\n" + message_line("b", "2") };
+
+    std::vector<std::string> got;
+    nstl::ntfy::ntfy reader{ std::string{}, fixture.url() };
+    EXPECT_THROW(reader.subscribe(
+                     stream_fixture::topic,
+                     [&got](const std::string_view id_, std::string_view, std::string_view, std::string_view,
+                            const nstl::ntfy::msg_config&)
+                     {
+                         got.emplace_back(id_);
+                         return false;
+                     },
+                     std::chrono::seconds{ 5 }),
+                 std::exception);
+    EXPECT_EQ(got, (std::vector<std::string>{ "a" }));
 }

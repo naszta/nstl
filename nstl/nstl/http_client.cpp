@@ -35,11 +35,18 @@ size_t writeFunction(const char* ptr, size_t size, size_t nmemb, std::string* da
     return 0;
 }
 
-size_t writeFunctionCb(const char* ptr, size_t size, size_t nmemb, const streaming_fn* data)
+size_t writeFunctionCb(const char* ptr, size_t size, size_t nmemb, StreamingCtx* ctx)
 {
-    if (ptr && data) [[likely]]
+    if (ptr && ctx && ctx->fn) [[likely]]
     {
-        return (*data)(std::string_view{ ptr, size * nmemb });
+        try
+        {
+            return (*ctx->fn)(std::string_view{ ptr, size * nmemb });
+        }
+        catch (...)
+        {
+            ctx->error = std::current_exception();
+        }
     }
     return 0;
 }
@@ -48,8 +55,15 @@ size_t headerFunction(const char* ptr, size_t size, size_t nmemb, ClientCbs* dat
 {
     if (ptr && data) [[likely]]
     {
-        data->line(ptr, size * nmemb);
-        return size * nmemb;
+        try
+        {
+            data->line(ptr, size * nmemb);
+            return size * nmemb;
+        }
+        catch (...)
+        {
+            data->error = std::current_exception();
+        }
     }
     return 0;
 }
@@ -189,10 +203,14 @@ void Client::_common(const char* url_, const duration timeout_, const duration c
 #endif
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_HEADERFUNCTION, headerFunction));
 
+    _cbs.error = nullptr;
+    _stream.error = nullptr;
+    _stream.fn = nullptr;
     if (fn_)
     {
+        _stream.fn = &fn_;
         NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_WRITEFUNCTION, writeFunctionCb));
-        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_WRITEDATA, &fn_));
+        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_WRITEDATA, &_stream));
     }
     else
     {
@@ -207,6 +225,19 @@ void Client::_common(const char* url_, const duration timeout_, const duration c
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_MAXREDIRS, 10L));
 }
 
+void Client::_rethrow_callback_error()
+{
+    _stream.fn = nullptr; // points to the caller's function object: do not keep it
+    if (_stream.error)
+    {
+        std::rethrow_exception(std::exchange(_stream.error, nullptr));
+    }
+    if (_cbs.error)
+    {
+        std::rethrow_exception(std::exchange(_cbs.error, nullptr));
+    }
+}
+
 std::pair<std::int32_t, std::string> Client::get(const char* url_, const duration timeout_,
                                                  const duration conn_timeout_, const bool verify_,
                                                  const streaming_fn& fn_)
@@ -217,6 +248,7 @@ std::pair<std::int32_t, std::string> Client::get(const char* url_, const duratio
     NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_HEADERDATA, &_cbs));
     long http_code = 0;
     const auto result = ::curl_easy_perform(_curl.get());
+    this->_rethrow_callback_error();
     if (result == CURLE_OPERATION_TIMEDOUT)
     {
         return std::make_pair(timeout_response_code, std::move(retval));
@@ -258,6 +290,7 @@ std::pair<std::int32_t, std::string> Client::post(const char* url_, const std::s
 
     long http_code = 0;
     const auto result = ::curl_easy_perform(_curl.get());
+    this->_rethrow_callback_error();
     if (result == CURLE_OPERATION_TIMEDOUT)
     {
         return std::make_pair(timeout_response_code, std::move(retval));

@@ -19,7 +19,7 @@ namespace nstl::log
 namespace
 {
 std::atomic<level::int_type> current_level{ static_cast<level::int_type>(level::Info) };
-std::atomic_bool json_logging{false};
+std::atomic_bool json_logging{ false };
 
 constexpr std::array<std::string_view, 5> log_levels{ "DEBUG", "INFO", "WARNING", "ERROR", "TERMINATE" };
 } // namespace

@@ -35,7 +35,6 @@ std::string ntfy::get_token()
         }                             \
     } while (false)
 
-
 bool msg_config::set_config(nlohmann::json& target_) const
 {
     const auto locprio = prio.value_or(priority::Default);
@@ -79,8 +78,8 @@ void msg_config::clear()
 void msg_config::load(const nlohmann::json& /*json_*/) { this->clear(); }
 
 ntfy::ntfy(std::optional<std::string> token_, std::optional<std::string> url_)
-    : _url{ std::move(url_).value_or(std::string{ STD_NTFY_SERVER }) }
-    , _token{ std::move(token_).value_or(get_token()) }
+    : _url{ std::move(url_).value_or(std::string{ STD_NTFY_SERVER }) },
+      _token{ std::move(token_).value_or(get_token()) }
 {
     _client.minimumBandwidth(std::chrono::seconds::zero(), 0);
 }
@@ -124,7 +123,7 @@ std::string ntfy::create_payload(const std::string_view topic_, const std::strin
 }
 
 std::optional<std::string> ntfy::message(const std::string_view topic_, const std::string_view title_,
-    const std::string_view message_, const observer_ptr<const msg_config> cfg_)
+                                         const std::string_view message_, const observer_ptr<const msg_config> cfg_)
 {
     return this->message(topic_, title_, message_, std::string_view{}, cfg_);
 }
@@ -194,6 +193,9 @@ bool process_message(const nlohmann::json& json_, const msg_config& config_, con
     return msg_cb_(id, topic, title, message, config_);
 }
 
+// upper bound of one buffered (not yet newline terminated) event
+constexpr size_t max_line_size = 1024 * 1024;
+
 std::string_view parse_event(const nlohmann::json& json_)
 {
     if (const auto evitr = json_.find("event"); evitr != json_.end() && evitr->is_string())
@@ -226,32 +228,50 @@ bool ntfy::subscribe(const std::string_view topic_, const message_cb& msg_cb_, c
     msg_config config;
     const auto cleanup = on_scope_exit([this]() { _ready = false; });
 
-    const auto [res, _] = _client.get(realurl.c_str(), timeout_, conn_timeout_, verify_,
-                                      [&](const std::string_view msg_) -> size_t
-                                      {
-                                          const auto rawmsg = trim_view(msg_);
-                                          if (rawmsg.empty())
-                                          {
-                                              return msg_.size();
-                                          }
+    // returns true when the subscriber asked to stop
+    const auto handle_line = [&](const std::string_view line_) -> bool
+    {
+        const auto rawmsg = trim_view(line_);
+        if (rawmsg.empty())
+        {
+            return false;
+        }
 
-                                          const auto jsmsg = nlohmann::json::parse(rawmsg);
-                                          const auto event = parse_event(jsmsg);
-                                          if (event == "open")
-                                          {
-                                              _ready = true;
-                                              return msg_.size();
-                                          }
-                                          else if (event == "message")
-                                          {
-                                              config.load(jsmsg);
-                                              if (process_message(jsmsg, config, msg_cb_))
-                                              {
-                                                  return 0;
-                                              }
-                                          }
-                                          return msg_.size();
-                                      });
+        const auto jsmsg = nlohmann::json::parse(rawmsg);
+        const auto event = parse_event(jsmsg);
+        if (event == "open")
+        {
+            _ready = true;
+        }
+        else if (event == "message")
+        {
+            config.load(jsmsg);
+            return process_message(jsmsg, config, msg_cb_);
+        }
+        return false;
+    };
+
+    std::string pending;
+    const auto [res, _] =
+        _client.get(realurl.c_str(), timeout_, conn_timeout_, verify_,
+                    [&](const std::string_view msg_) -> size_t
+                    {
+                        pending.append(msg_);
+                        size_t start = 0;
+                        for (auto nl = pending.find('\n'); nl != std::string::npos; nl = pending.find('\n', start))
+                        {
+                            const std::string_view line{ pending.data() + start, nl - start };
+                            start = nl + 1;
+                            if (handle_line(line))
+                            {
+                                return 0; // stop the transfer
+                            }
+                        }
+                        pending.erase(0, start);
+                        NSTL2_THROW_EXCEPTION_IF(max_line_size < pending.size(),
+                                                 "ntfy event exceeds " << max_line_size << " bytes");
+                        return msg_.size();
+                    });
 
     return http::is_http_success(res) || res == http::Client::timeout_response_code;
 }

@@ -1,8 +1,11 @@
 #include <nstl/http_client.hpp>
 #include <nstl/range_print.hpp>
+#include <nstl/temp_dir.hpp>
 
 #include <gtest/gtest.h>
 
+#include <fstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -81,4 +84,33 @@ TEST(HttpClient, GetNullptrUrlThrows)
 {
     nstl::http::Client client;
     EXPECT_THROW(client.get(nullptr), std::exception);
+}
+
+TEST(HttpClient, StreamingCallbackExceptionIsRethrown)
+{
+    // the exception must not unwind through libcurl: it is captured and rethrown after the transfer
+    const nstl::temp_dir dir;
+    const auto file = dir.path() / "data.txt";
+    {
+        std::ofstream out{ file, std::ios_base::binary };
+        out << "hello";
+    }
+    const auto path = file.generic_string();
+    const auto url = path.starts_with('/') ? "file://" + path : "file:///" + path;
+
+    nstl::http::Client client;
+    EXPECT_THROW(client.get(url.c_str(), nstl::http::Client::default_timeout, nstl::http::Client::default_timeout, true,
+                            [](std::string_view) -> size_t { throw std::runtime_error{ "boom" }; }),
+                 std::runtime_error);
+
+    // the handle stays usable, and the old error does not leak into the next transfer
+    std::string received;
+    EXPECT_NO_THROW(client.get(url.c_str(), nstl::http::Client::default_timeout, nstl::http::Client::default_timeout,
+                               true,
+                               [&received](const std::string_view data_) -> size_t
+                               {
+                                   received.append(data_);
+                                   return data_.size();
+                               }));
+    EXPECT_EQ(received, "hello");
 }

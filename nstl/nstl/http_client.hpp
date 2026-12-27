@@ -4,6 +4,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <exception>
 #include <iosfwd>
 #include <functional>
 #include <limits>
@@ -43,9 +44,16 @@ struct ClientCbs
 {
     void line(const char* data_, size_t size_) const;
     HeaderLine line_cb;
+    std::exception_ptr error;
 };
 
 using streaming_fn = std::function<size_t(std::string_view data_)>;
+
+struct StreamingCtx
+{
+    const streaming_fn* fn{ nullptr };
+    std::exception_ptr error;
+};
 
 class Client
 {
@@ -54,6 +62,7 @@ class Client
     curl_ptr _curl;
     curl_headers_ptr _headers;
     ClientCbs _cbs;
+    StreamingCtx _stream;
 
     // less then 10 kB/s for more than 10 seconds
     long _bw_period{ 10 };
@@ -107,6 +116,8 @@ public:
 private:
     void _common(const char* url_, duration timeout_, duration conn_timeout_, bool verify_, const streaming_fn& fn_,
                  std::string* ptr_);
+    // rethrows an exception captured in a curl callback during the last transfer
+    void _rethrow_callback_error();
 };
 } // namespace nstl::http
 

@@ -66,8 +66,8 @@ public:
                                        observer_ptr<const msg_config> cfg_ = nullptr);
     std::optional<std::string> message(std::string_view topic_, std::string_view title_, std::string_view message_,
                                        observer_ptr<const msg_config> cfg_ = nullptr);
-    std::optional<std::string> message(std::string_view topic_, std::string_view title_, std::string_view message_, std::string_view uuid_,
-                                       observer_ptr<const msg_config> cfg_ = nullptr);
+    std::optional<std::string> message(std::string_view topic_, std::string_view title_, std::string_view message_,
+                                       std::string_view uuid_, observer_ptr<const msg_config> cfg_ = nullptr);
 
     std::string create_payload(std::string_view topic_, std::string_view title_, std::string_view message_,
                                std::string_view uuid_, observer_ptr<const msg_config> cfg_) const;

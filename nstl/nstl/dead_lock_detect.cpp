@@ -81,7 +81,7 @@ void DeadLockChecker::runner(const std::chrono::nanoseconds period_)
         _cond.wait_for(ul, period_);
         if (_check())
         {
-            unlock_guard ulg{ul};
+            unlock_guard ulg{ ul };
             _alerter();
         }
     }

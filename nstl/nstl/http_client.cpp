@@ -152,23 +152,28 @@ bool is_ssl_supported()
     return version->features & CURL_VERSION_SSL;
 }
 
+namespace
+{
+template <class Rep, class Period> long to_ms(std::chrono::duration<Rep, Period> d)
+{
+    using dur = typename std::chrono::duration<Rep, Period>;
+    if (d <= dur::zero() || d == dur::max())
+    {
+        return 0L;
+    }
+    return static_cast<long>(std::min<Rep>(d.count(), std::numeric_limits<long>::max()));
+}
+} // namespace
+
 void Client::_common(const char* url_, const duration timeout_, const duration conn_timeout_, const bool verify_,
                      const streaming_fn& fn_, std::string* ptr_)
 {
     NSTL2_THROW_EXCEPTION_IF(!_curl, "curl pointer is nullptr: we should use instance after move");
     NSTL2_THROW_EXCEPTION_IF(!url_, "URL pointer is nullptr!");
     _error[0] = '\0';
-    if (duration::zero() < timeout_ && duration::zero() < conn_timeout_)
-    {
-        NSTL_CURL_CHECK(
-            ::curl_easy_setopt(_curl.get(), CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(conn_timeout_.count())));
-        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_TIMEOUT_MS, static_cast<long>(timeout_.count())));
-    }
-    else if (timeout_ == duration::max())
-    {
-        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_CONNECTTIMEOUT_MS, 0L));
-        NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_TIMEOUT_MS, 0L));
-    }
+
+    NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_CONNECTTIMEOUT_MS, to_ms(conn_timeout_)));
+    NSTL_CURL_CHECK(::curl_easy_setopt(_curl.get(), CURLOPT_TIMEOUT_MS, to_ms(timeout_)));
 
     if (0 < _bw_period && 0 < _bw_speed)
     {

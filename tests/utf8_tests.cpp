@@ -135,11 +135,7 @@ TEST(Utf8, InvalidUtf8)
     for (const auto& item : invalids)
     {
         SCOPED_TRACE(testing::PrintToString(item));
-#ifdef _WIN32
-        EXPECT_NE(nstl::utf8_to_wide(item).find(L'\xFFFD'), std::wstring::npos);
-#else
         EXPECT_ANY_THROW(nstl::utf8_to_wide(item));
-#endif
         // the (cached) converter has to remain usable
         EXPECT_TRUE(nstl::utf8_to_wide("\xC3\xA9") == L"\u00E9");
     }
@@ -148,11 +144,7 @@ TEST(Utf8, InvalidUtf8)
 TEST(Utf8, InvalidWide)
 {
     const std::wstring invalid{ L'a', static_cast<wchar_t>(0xD800), L'z' }; // unpaired surrogate
-#ifdef _WIN32
-    EXPECT_EQ(nstl::wide_to_utf8(invalid), "a\xEF\xBF\xBDz");
-#else
     EXPECT_ANY_THROW(nstl::wide_to_utf8(invalid));
-#endif
     // the (cached) converter has to remain usable
     EXPECT_EQ(nstl::wide_to_utf8(L"\u00E9"), "\xC3\xA9");
 }

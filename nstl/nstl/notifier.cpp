@@ -1,6 +1,8 @@
 #include "notifier.hpp"
 #include "scope_exit.hpp"
 
+#include <cassert>
+
 namespace nstl
 {
 notifier::notifier(const log::level::values level_) : _level{ level_ } {}
@@ -33,7 +35,7 @@ one_thread_notifier::one_thread_notifier(const log::level::values level_) : noti
 
 one_thread_notifier::one_thread_notifier(log::level::values level_, std::defer_lock_t) : notifier{ level_ } {}
 
-one_thread_notifier::~one_thread_notifier() = default;
+one_thread_notifier::~one_thread_notifier() { assert(!_up && "derived classes must call stop() in its destructor"); }
 
 void one_thread_notifier::worker()
 {

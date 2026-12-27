@@ -76,9 +76,10 @@ socket::socket(const IpClass family_, const protocol prot_)
     {
         std::int32_t ipv6_only = _dual_stack ? 0 : 1;
         if (::setsockopt(_fd, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&ipv6_only), sizeof(ipv6_only)) <
-            0) [[likely]]
+            0) [[unlikely]]
         {
-            NSTL2_THROW_EXCEPTION("IPV6_V6ONLY option cannot be set for socket " << _fd);
+            this->reset();
+            NSTL2_THROW_EXCEPTION("IPV6_V6ONLY option cannot be set for socket");
         }
     }
 
@@ -120,6 +121,7 @@ void socket::reset()
 #endif
         _fd = invalid_socket;
         _family = 0;
+        _dual_stack = false;
     }
 }
 

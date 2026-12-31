@@ -16,6 +16,9 @@ WorkingDirectory=/var/log
 Restart=always
 RestartSec=120
 KillMode=process
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/log/nstlddns
 
 [Install]
 WantedBy=multi-user.target

@@ -29,6 +29,10 @@ std::ostream& encode_char(std::ostream& os_, const char ch_)
         os_.put('\\');
         os_.put('\\');
         return os_;
+    case '\0':
+        os_.put('\\');
+        os_.put('0');
+        return os_;
     default:
         os_.put(ch_);
         return os_;
@@ -49,7 +53,7 @@ std::ostream& encode_line(std::ostream& os_, const std::string_view data_)
 
 std::ostream& log_writer(std::ostream& os_, const std::string_view data_)
 {
-#define NL_CHARS "\n\r"
+#define NL_CHARS "\n\r\0"
     constexpr std::string_view base_check_chars{ NL_CHARS };
     constexpr std::string_view check_chars{ NL_CHARS "\\" };
 #undef NL_CHARS

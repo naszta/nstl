@@ -13,24 +13,64 @@ namespace nstl::log
 {
 namespace
 {
+std::ostream& encode_char(std::ostream& os_, const char ch_)
+{
+    switch (ch_)
+    {
+    case '\n':
+        os_.put('\\');
+        os_.put('n');
+        return os_;
+    case '\r':
+        os_.put('\\');
+        os_.put('r');
+        return os_;
+    case '\\':
+        os_.put('\\');
+        os_.put('\\');
+        return os_;
+    default:
+        os_.put(ch_);
+        return os_;
+    }
+}
+
+std::ostream& encode_line(std::ostream& os_, const std::string_view data_)
+{
+    std::string_view::size_type prev = 0;
+    for (auto pos = data_.find('\\'); pos != std::string_view::npos; prev = pos + 1, pos = data_.find('\\', prev))
+    {
+        os_ << data_.substr(prev, pos - prev);
+        encode_char(os_, data_[pos]);
+    }
+    os_ << data_.substr(prev);
+    return os_;
+}
+
 std::ostream& log_writer(std::ostream& os_, const std::string_view data_)
 {
-    for (const char ch : data_)
+#define NL_CHARS "\n\r"
+    constexpr std::string_view base_check_chars{ NL_CHARS };
+    constexpr std::string_view check_chars{ NL_CHARS "\\" };
+#undef NL_CHARS
+
+    auto prev = data_.find_first_of(base_check_chars);
+    if (prev == std::string_view::npos)
     {
-        switch (ch)
-        {
-        case '\n':
-            os_.put('\\');
-            os_.put('n');
-            break;
-        case '\r':
-            os_.put('\\');
-            os_.put('r');
-            break;
-        default:
-            os_.put(ch);
-        }
+        os_ << data_;
+        return os_;
     }
+
+    encode_line(os_, data_.substr(0, prev));
+    encode_char(os_, data_[prev]);
+
+    for (auto pos = data_.find_first_of(check_chars, ++prev); pos != std::string_view::npos;
+         prev = pos + 1, pos = data_.find_first_of(check_chars, prev))
+    {
+        os_ << data_.substr(prev, pos - prev);
+        encode_char(os_, data_[pos]);
+    }
+    os_ << data_.substr(prev);
     return os_;
 }
 } // namespace
